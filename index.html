@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'none'">
+  <title>FrameWeft · 渲染序列检查</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="bar wrap">
+      <div class="brand">
+        <svg width="33" height="33" viewBox="0 0 34 34" aria-hidden="true">
+          <rect width="34" height="34" rx="9" fill="#18463b"/>
+          <path d="M8 10h18M8 17h9m5 0h4M8 24h13" stroke="#e4fb94" stroke-width="3.4"/>
+        </svg>
+        FrameWeft
+      </div>
+      <div class="right">
+        <span class="local"><i></i><span data-t="local">本机处理</span></span>
+        <button id="lang" class="bare">English</button>
+        <button id="help" class="circle" data-title="help" aria-label="使用说明">?</button>
+      </div>
+    </div>
+  </header>
+  <main class="wrap">
+    <section class="intro">
+      <div>
+        <h1 data-t="title">渲染序列检查</h1>
+        <p data-t="intro">交付前检查缺帧、重号、空文件和编号格式。只看名称和文件大小，无需上传素材。</p>
+      </div>
+      <div class="buttons">
+        <button id="demo" class="subtle" data-t="demo">载入示例</button>
+        <button id="clear" class="bare" data-t="clear">清空</button>
+      </div>
+    </section>
+    <section class="import" id="zone">
+      <div class="drop">
+        <svg width="42" height="42" viewBox="0 0 42 42" aria-hidden="true">
+          <rect x="3" y="6" width="27" height="26" rx="4" fill="#d9e4dc" stroke="#416a5f" transform="rotate(-9 17 20)"/>
+          <rect x="10" y="11" width="28" height="26" rx="4" fill="#fcfffa" stroke="#416a5f" stroke-width="1.5"/>
+          <path d="M15 16h18M15 32h18m-9-12v8m-4-4h8" stroke="#265446" stroke-width="2"/>
+        </svg>
+        <div><strong data-t="drop">拖入文件或文件夹</strong>
+        <small>EXR · PNG · TIFF · JPG · DPX · PSD · WebP</small></div>
+      </div>
+      <div class="buttons">
+        <button id="paste" data-t="paste">粘贴清单</button>
+        <button id="chooseFiles" data-t="files">选择文件</button>
+        <button class="primary" id="chooseFolder" data-t="folder">选择文件夹</button>
+      </div>
+      <input type="file" hidden id="fileInput" multiple>
+      <input type="file" hidden id="folderInput" webkitdirectory multiple>
+    </section>
+    <form id="rules">
+      <label><span data-t="start">起始帧</span><input id="first" inputmode="numeric" maxlength="12" placeholder="自动" data-auto></label>
+      <span class="dash">–</span>
+      <label><span data-t="end">结束帧</span><input id="last" inputmode="numeric" maxlength="12" placeholder="自动" data-auto></label>
+      <label><span data-t="step">步长</span><input id="step" inputmode="numeric" maxlength="6" value="1" required></label>
+      <button type="submit" class="primary" id="apply" data-t="apply">应用范围</button>
+      <button type="button" id="reset" class="bare" data-t="reset">恢复自动</button>
+      <small data-t="autoNote">自动范围以每组首尾帧为准，指定范围可查首尾缺帧。</small>
+    </form>
+    <div id="notice" role="status" aria-live="polite" hidden></div>
+    <section id="empty" class="empty" hidden>
+      <h2 data-t="empty">选择文件，或粘贴一行一个的文件名</h2>
+      <p data-t="emptyDesc">支持普通文件名、相对路径和带编号的多层文件夹。</p>
+    </section>
+    <section id="report">
+      <div id="sourceLine">
+        <div><span id="source"></span><span class="muted" id="sourceInfo"></span></div>
+        <div class="buttons" id="actions">
+          <button id="copy" data-t="copy">复制缺帧</button>
+          <button id="csv" data-t="csv">导出 CSV</button>
+          <button id="json" data-t="json">导出 JSON</button>
+        </div>
+      </div>
+      <div id="stats"></div>
+      <div id="delta" hidden></div>
+      <div class="board" id="board">
+        <div class="side">
+          <div class="searchline">
+            <input id="search" type="search" placeholder="搜索序列" aria-label="搜索序列">
+            <button id="only" aria-pressed="false" data-t="only">仅问题</button>
+          </div>
+          <div id="sequences"></div>
+          <div class="paginator" id="pages"></div>
+        </div>
+        <article id="detail"></article>
+      </div>
+      <details id="ignored"><summary></summary><div id="skips"></div></details>
+      <p class="fine" data-t="privacy">导出文件含清单里的路径。分享前请检查路径中的个人信息。</p>
+    </section>
+    <dialog id="editor">
+      <form id="pasteForm">
+        <h2 data-t="paste">粘贴清单</h2>
+        <label for="names" data-t="onePerLine">每行一个文件名或路径，保留重复行以检查重号。</label>
+        <textarea id="names" rows="10" spellcheck="false" placeholder="shot_04.1001.exr&#10;shot_04.1003.exr"></textarea>
+        <p id="pasteError" role="alert"></p>
+        <div class="buttons">
+          <button type="button" data-close data-t="cancel">取消</button>
+          <button class="primary" type="submit" data-t="inspect">检查清单</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="guide"><h2 data-t="help">使用说明</h2><div id="guideText"></div>
+      <div class="buttons"><button class="primary" data-close data-t="close">关闭</button></div>
+    </dialog>
+    <dialog id="copyDialog"><h2 data-t="copy">复制缺帧</h2>
+      <p data-t="manual">自动复制不可用，请复制选中的文本。</p><textarea id="copyText" aria-label="Missing frames" readonly rows="7"></textarea>
+      <div class="buttons"><button data-close data-t="close">关闭</button></div>
+    </dialog>
+  </main>
+  <footer class="wrap"><span>FrameWeft <span id="version"></span> · MIT</span><span data-t="foot">离线运行 · 不修改原文件</span></footer>
+  <script src="core.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,63 @@
+# FrameWeft
+
+FrameWeft 用于在渲染交付前检查图像序列。它完全在本机运行，不依赖运行时第三方包，同时提供浏览器应用和 Node.js 命令行工具。
+
+[打开单文件应用](https://github.com/yeliuben-cloud/frameweft/releases/latest/download/FrameWeft.html) · [查看 v0.1.0 发布页](https://github.com/yeliuben-cloud/frameweft/releases/tag/v0.1.0) · [English](README.md)
+
+![FrameWeft 序列覆盖预览](preview.svg)
+
+## 检查内容
+
+- 缺帧区间，可设置明确的起始帧和结束帧
+- 重复帧号与零字节文件
+- 粘贴清单中的补零位数变化与顺序回退
+- 非预期步长和范围外编号
+- 同一文件夹中的多个镜头，按目录、前缀、后缀和扩展名分组
+- CSV 清单、JSON 报告和缺帧列表
+
+默认步长是 1。隔帧渲染可以设置为 2。报告会保留检测到的步长，稀疏序列不会被静默当成完整序列。
+
+## 隐私
+
+FrameWeft 只读取浏览器提供的文件名、相对路径和文件大小。它不会解码像素、上传素材、访问网络或修改原文件。粘贴清单不包含文件大小，因此零字节统计会显示为横线。分享导出报告前，请检查路径中是否含有个人信息。
+
+## 浏览器应用
+
+可以直接打开 index.html，也可以使用发布页中的 FrameWeft.html。发布文件已内嵌 CSS 和 JavaScript，可离线运行。
+
+选择文件适合检查一组文件，选择文件夹会保留相对路径，粘贴清单适合逐行输入名称。时间条会将很长的范围压缩成有限数量的格子，不会展开巨大的缺帧区间。
+
+## Node.js 命令行
+
+支持 Node.js 20 或更新版本。
+
+~~~
+node cli.cjs --dir renders --start 1001 --end 1100 --step 1
+node cli.cjs --format gaps names.txt
+node cli.cjs --format csv names.txt > manifest.csv
+node cli.cjs --format json -
+node cli.cjs --strict --dir renders
+~~~
+
+--strict 在报告包含警告、被忽略名称或错误时返回状态码 1。参数错误和无法读取的 UTF-8 输入返回状态码 2。
+
+## 开发
+
+~~~
+node --test test.cjs
+node build.cjs dist/FrameWeft.html
+~~~
+
+测试覆盖确定性扫描、带种子的随机对照、十万个文件的输入、命令行行为和可复现的单文件构建。
+
+## 命名规则
+
+扩展名前最后一段数字会作为帧号。目录、这段数字前后的原文以及小写扩展名共同组成序列键。因此 forest_v03.1001.exr 和 forest_v03.1002.exr 会归入同一序列，而 forest_v04 会单独保留。遇到不同的命名规范时，可以先粘贴整理后的名称清单。
+
+## 研究笔记
+
+项目范围参考了 [fileseq](https://github.com/justinfx/fileseq) 和 [DJV issue #489](https://github.com/grizzlypeak3d/DJV/issues/489)。FrameWeft 是交付检查工具，不替代播放器或渲染管理器。
+
+## 许可证
+
+MIT
