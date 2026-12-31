@@ -5,7 +5,7 @@
 })(this, function () {
   "use strict";
 
-  const VERSION = "0.1.0";
+  const VERSION = "0.2.0";
   const MAX_FILES = 100000, MAX_FRAME = 2147483647, MAX_STEP = 100000;
   const MAX_PATH = 4096, MAX_TEXT = 8388608, MAX_CSV_ROWS = 10000;
   const formats = new Set("png jpg jpeg exr tif tiff webp bmp dpx cin hdr tga psd avif".split(" "));
@@ -326,14 +326,15 @@
 
   function compareScans(before, after) {
     const prior = new Map(before.sequences.map(s => [s.key, s]));
-    const changes = [];
-    let recovered = 0, lost = 0, compared = 0, unpaired = 0;
+    const changes = [], unmatched = [];
+    let recovered = 0, lost = 0, compared = 0;
     const count = list => list.reduce((n, r) => n + r.count, 0);
     for (const current of after.sequences) {
       const previous = prior.get(current.key);
       prior.delete(current.key);
       if (!previous || ["first", "last", "step"].some(k => previous.expected[k] !== current.expected[k])) {
-        unpaired++;
+        unmatched.push({ key: current.key, label: current.label, reason: previous ? "grid-changed" : "new-sequence",
+          before: previous?.expected ?? null, after: current.expected });
         continue;
       }
       compared++;
@@ -345,10 +346,32 @@
         changes.push({ key: current.key, label: current.label, fixed, newGaps });
       }
     }
-    return { compared, unpaired: unpaired + prior.size, recovered, lost, changes };
+    for (const prev of prior.values()) {
+      unmatched.push({ key: prev.key, label: prev.label, reason: "removed-sequence",
+        before: prev.expected, after: null });
+    }
+    return { compared, unpaired: unmatched.length, recovered, lost, changes, unmatched };
   }
 
-  return { VERSION, MAX_FILES, MAX_FRAME, MAX_STEP, MAX_TEXT, MAX_CSV_ROWS, compareScans,
+  // Only ranges with a shared frame grid can be labelled recovered or newly missing.
+  function comparisonCsv(delta) {
+    const rows = ["sequence,status,first,last,step,count,previousGrid,currentGrid"];
+    const add = (...fields) => rows.push(fields.map(csv).join(","));
+    for (const row of delta.changes) {
+      for (const [status, ranges] of [["recovered", row.fixed], ["new-gap", row.newGaps]]) {
+        for (const range of ranges) {
+          add(row.label, status, range.first, range.last, range.step, range.count, "", "");
+        }
+      }
+    }
+    for (const item of delta.unmatched) {
+      add(item.label, item.reason, "", "", "", "",
+        item.before ? formatSpan(item.before) : "", item.after ? formatSpan(item.after) : "");
+    }
+    return rows.join("\r\n") + "\r\n";
+  }
+
+  return { VERSION, MAX_FILES, MAX_FRAME, MAX_STEP, MAX_TEXT, MAX_CSV_ROWS, compareScans, comparisonCsv,
     parseFrameName, inferStep, settings, fromText, formatRange, formatSpan, analyze,
     manifest, missingList, timeline };
 });

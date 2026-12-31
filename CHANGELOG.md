@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0
+
+- Compare two frame lists or render folders in the CLI using `--compare`.
+- Export changed frame ranges to CSV in both the browser and the CLI. JSON includes reasons and grids for unpaired sequences.
+- Added a two-pass example and regression tests for signed frame numbers, missing shots and recovered empty files.
+
 ## 0.1.0
 
 - Added an offline browser app and a dependency-free Node.js CLI.

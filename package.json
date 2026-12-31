@@ -1,6 +1,6 @@
 {
   "name": "frameweft",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Check render sequences locally and export missing frame ranges",
   "private": true,
   "license": "MIT",

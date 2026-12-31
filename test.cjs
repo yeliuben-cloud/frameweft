@@ -278,3 +278,76 @@ test("portable build is reproducible and both scripts are pinned", () => {
     assert.doesNotThrow(() => new Function(script));
   }
 });
+
+const example = which => path.join(__dirname, "examples", which + ".txt");
+
+test("comparison of two lists prints the exact recoveries and losses", () => {
+  const args = ["--compare", example("before"), example("after")];
+  const x = cli(args);
+  assert.equal(x.status, 0, x.stderr);
+  assert.match(x.stdout, /2 compared · 2 recovered · 1 newly missing · 0 unmatched/);
+  assert.match(x.stdout, /RECOVERED\tcity\/glow\.\{frame\}\.exr\t1002-1003/);
+  assert.match(x.stdout, /NEW-GAP\tcity\/glow\.\{frame\}\.exr\t1005/);
+  const y = cli([...args, "--format", "json", "--strict"]);
+  assert.equal(y.status, 1);
+  const { comparison, totals } = JSON.parse(y.stdout);
+  assert.equal(comparison.recovered, 2);
+  assert.equal(totals.missing, 1);
+  assert.equal(cli([...args, "--format", "changes"]).stdout, F.comparisonCsv(comparison));
+});
+
+test("a changed grid or an entire missing shot cannot masquerade as recovery", () => {
+  const a = F.analyze(["shot.1.png", "shot.5.png", "old.1.png"]);
+  const b = F.analyze(["shot.1.png", "shot.4.png", "new.1.png"]);
+  const d = F.compareScans(a, b);
+  assert.deepEqual([d.compared, d.unpaired, d.lost, d.recovered], [0, 3, 0, 0]);
+  assert.deepEqual(d.unmatched.map(x => x.reason).sort(), ["grid-changed", "new-sequence", "removed-sequence"]);
+  assert.match(F.comparisonCsv(d), /grid-changed,,,,,1-5,1-4/);
+  assert.equal(cli(["--strict", "--compare", example("before"), "-"], "other.01.png").status, 1);
+});
+
+test("changes CSV is bounded, protects formulas and labels each signed range", () => {
+  const f = n => "=cut,1/x." + n + ".exr";
+  const opt = { start: -4, end: 2000000000, step: 2 };
+  const d = F.compareScans(F.analyze([f(4)], opt), F.analyze([f(-4), f(-2), f(0)], opt));
+  const csv = F.comparisonCsv(d);
+  assert.ok(csv.length < 240);
+  assert.match(csv, /"'=cut,1\/x\.\{frame\}\.exr",recovered,-4,0,2,3/);
+  assert.match(csv, /new-gap,4,4,2,1/);
+  assert.equal(F.comparisonCsv(F.compareScans(F.analyze(list([1])), F.analyze(list([1])))).trim().split("\n").length, 1);
+});
+
+test("both directory roots use relative paths and report recovered zero-byte files separately", t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "frameweft-compare-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const a = path.join(dir, "a"), b = path.join(dir, "b");
+  for (const root of [a, b]) {
+    fs.mkdirSync(path.join(root, "nested"), { recursive: true });
+    for (const n of [1, 3]) fs.writeFileSync(path.join(root, "nested", "clip." + n + ".exr"), "x");
+  }
+  const args = ["--compare", a, "--dir", b, "--strict", "--format", "json"];
+  const filled = path.join(b, "nested", "clip.2.exr");
+  fs.writeFileSync(filled, "");
+  const x = cli(args);
+  assert.equal(x.status, 1);
+  const out = JSON.parse(x.stdout);
+  assert.equal(out.comparison.recovered, 1);
+  assert.equal(out.totals.empty, 1);
+  assert.equal(out.comparison.changes[0].label, "nested/clip.{frame}.exr");
+  assert.ok(!x.stdout.includes(dir));
+  fs.writeFileSync(filled, "ok");
+  assert.equal(cli(args).status, 0);
+});
+
+test("CLI rejects invalid comparisons without polluting stdout", () => {
+  for (const args of [["--compare", "-", "-"], ["--format", "changes"],
+    ["--compare", example("before"), "--format", "gaps"], ["--compare", "-", "--dir", "."],
+    ["--compare", "a", "--compare", "b"], ["--compare", "-", example("after")]]) {
+    const res = cli(args, "readme.txt\n");
+    assert.equal(res.status, 2, res.stderr);
+    assert.equal(res.stdout, "");
+  }
+  const z = cli(["--compare", "-", example("after"), "--format", "changes"], fs.readFileSync(example("before")));
+  assert.equal(z.status, 0, z.stderr);
+  assert.match(z.stdout, /recovered,1002,1003,1,2/);
+});

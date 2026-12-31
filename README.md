@@ -2,7 +2,7 @@
 
 FrameWeft checks image sequences before a render handoff. It runs locally, has no runtime dependencies, and ships as a browser app plus a Node.js CLI.
 
-[Try the single-file app](https://github.com/yeliuben-cloud/frameweft/releases/latest/download/FrameWeft.html) · [Download the v0.1.0 release](https://github.com/yeliuben-cloud/frameweft/releases/tag/v0.1.0) · [中文说明](README.zh-CN.md)
+[Try the single-file app](https://github.com/yeliuben-cloud/frameweft/releases/latest/download/FrameWeft.html) · [Download the v0.2.0 release](https://github.com/yeliuben-cloud/frameweft/releases/tag/v0.2.0) · [中文说明](README.zh-CN.md)
 
 ![FrameWeft sequence coverage preview](preview.svg)
 
@@ -40,6 +40,25 @@ node cli.cjs --strict --dir renders
 ~~~
 
 The --strict flag exits with status 1 when the report contains a warning, an ignored name or an error. Invalid arguments and unreadable UTF-8 input exit with status 2.
+
+## Did the re-render fix the shot?
+
+The example has two passes of the same shot. Paste [before.txt](examples/before.txt) and then [after.txt](examples/after.txt) into the browser using **Paste list** twice. Use **Export changes CSV** to save the changed ranges. The command line produces the same rows.
+
+```sh
+node cli.cjs --compare examples/before.txt examples/after.txt
+node cli.cjs --compare examples/before.txt examples/after.txt --format changes > changes.csv
+node cli.cjs --compare pass1 --dir pass2 --start 1001 --end 1100 --format json
+```
+
+| Sequence | Recovered | Newly missing |
+| --- | --- | --- |
+| `city/glow.{frame}.exr` | 1002–1003 | 1005 |
+| `city/matte.{frame}.png` | None | None |
+
+The old list or folder follows `--compare`. Use `--dir` for two folders, matched relative to their roots. Only one list may read standard input with `-`. Set both bounds if edge frames may be missing. Both scans use the same step and bounds. Without explicit bounds, each sequence uses its own visible endpoints.
+
+A changed frame grid, a new sequence or a removed sequence appears under `comparison.unmatched` in JSON. These do not count as gains or losses. The changes CSV has one row per changed range or unmatched sequence. Unchanged pairs produce no rows. The JSON `clean` flag describes the current scan. In comparison mode `--strict` also fails on unmatched sequences. A recovered number may still have an empty file, so check the current scan for size and duplicate issues. Use `--format csv` or `--format gaps` without `--compare` for a single scan.
 
 ## Development
 

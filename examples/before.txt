@@ -1,0 +1,10 @@
+city/glow.1001.exr
+city/glow.1004.exr
+city/glow.1005.exr
+city/glow.1006.exr
+city/matte.1001.png
+city/matte.1002.png
+city/matte.1003.png
+city/matte.1004.png
+city/matte.1005.png
+city/matte.1006.png

@@ -2,7 +2,7 @@
 
 FrameWeft 用于在渲染交付前检查图像序列。它完全在本机运行，不依赖运行时第三方包，同时提供浏览器应用和 Node.js 命令行工具。
 
-[打开单文件应用](https://github.com/yeliuben-cloud/frameweft/releases/latest/download/FrameWeft.html) · [查看 v0.1.0 发布页](https://github.com/yeliuben-cloud/frameweft/releases/tag/v0.1.0) · [English](README.md)
+[打开单文件应用](https://github.com/yeliuben-cloud/frameweft/releases/latest/download/FrameWeft.html) · [查看 v0.2.0 发布页](https://github.com/yeliuben-cloud/frameweft/releases/tag/v0.2.0) · [English](README.md)
 
 ![FrameWeft 序列覆盖预览](preview.svg)
 
@@ -40,6 +40,20 @@ node cli.cjs --strict --dir renders
 ~~~
 
 --strict 在报告包含警告、被忽略名称或错误时返回状态码 1。参数错误和无法读取的 UTF-8 输入返回状态码 2。
+
+## 补渲后还有哪些缺帧
+
+依次将[第一次渲染清单](examples/before.txt)和[补渲清单](examples/after.txt)粘贴到网页，两次都使用 **粘贴清单**。结果应显示匹配 2 组，`glow` 补回 1002–1003 帧，新缺 1005 帧，`matte` 没有变化。点击 **导出变化 CSV** 可保存差异。
+
+```sh
+node cli.cjs --compare examples/before.txt examples/after.txt
+node cli.cjs --compare examples/before.txt examples/after.txt --format changes > changes.csv
+node cli.cjs --compare pass1 --dir pass2 --start 1001 --end 1100 --format json
+```
+
+`--compare` 后面是上一次的清单或文件夹。使用 `--dir` 时，两次都按各自根目录下的相对路径匹配。只有一份清单可用 `-` 从标准输入读取。两次检查共用起止范围和步长。留空时各自按已有首尾帧推算。若首帧或尾帧可能缺失，请明确指定范围。
+
+变化 CSV 每行对应一段变化或一组未配对的序列，无变化时只保留表头。新增、移除、帧范围或步长改变的序列写入 JSON 的 `comparison.unmatched`，不计入补回或新增缺帧。`clean` 只反映本次检查，`--strict` 在比较时也会因存在未配对序列而返回 1。补回的帧号仍可能对应空文件，请同时复核本次的空文件和重号。单次检查才可用 `--format csv` 或 `--format gaps`。
 
 ## 开发
 

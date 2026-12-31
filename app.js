@@ -19,6 +19,7 @@
     empty: ["选择文件，或粘贴一行一个的文件名", "Choose files or paste one path per line"],
     emptyDesc: ["可将带帧号的不同镜头一起检查。", "You can scan several numbered shots at once."],
     copy: ["复制缺帧", "Copy gaps"], csv: ["导出 CSV", "Export CSV"], json: ["导出 JSON", "Export JSON"],
+    diffCsv: ["导出变化 CSV", "Export changes CSV"],
     only: ["仅问题", "Issues only"], cancel: ["取消", "Cancel"], close: ["关闭", "Close"],
     inspect: ["检查清单", "Check list"], manual: ["自动复制不可用，请复制选中的文本。", "Copy the selected text manually."],
     onePerLine: ["每行一个文件名或路径，保留重复行以检查重号。", "One filename or path per line. Repeated lines count as duplicates."],
@@ -86,6 +87,8 @@
         "shot-001 means frame 1. shot.-001 means frame −1. The grid starts at Start and advances by Step. Cadence is never silently inferred."),
       t("再次载入同类型清单可比较缺帧变化。只比较同名且预期帧网格相同的序列。文件选择器不保留父路径，请用文件夹入口区分同名文件。",
         "Repeat the same import to compare gaps. Only identical names and frame grids are compared. Select a folder to distinguish identical names in subfolders."),
+      t("对比后可导出变化 CSV。未配对的序列会标注为新增、移除或范围变化。路径可能包含个人信息。",
+        "After two scans, export a changes CSV. Unmatched sequences are marked as new, removed or on a changed grid. Check paths before sharing."),
       t("没有内容检测。零字节文件会单独标出，仍算作已有编号。粘贴的清单没有文件大小。重复帧指编号重复。",
         "No pixels are decoded. Zero-byte files count as present numbers and are flagged separately. Lists have no size information. Duplicates refer to numbers."),
       t("最多 100,000 个文件。缺帧超过 10,000 时 CSV 将连续缺帧合为区间。JSON 保留原始路径。CSV 会给可能被识别为公式的名称加单引号。",
@@ -163,6 +166,7 @@
       const card = el("div", undefined, cls);
       card.append(el("span", label), el("b", num(value))); return card;
     }));
+    $("diffCsv").hidden = !delta;
     $("delta").hidden = !delta;
     if (delta) $("delta").textContent = t(
       "与上次相比，匹配 " + num(delta.compared) + " 组，补回 " + num(delta.recovered) + " 个编号，新增缺帧 " + num(delta.lost) + "，未比较 " + num(delta.unpaired) + " 组。",
@@ -463,6 +467,9 @@
   $("only").onclick = () => { filter = !filter; page = 0; renderList(); };
   $("copy").onclick = () => copy(F.missingList(report));
   $("csv").onclick = () => download("FrameWeft-manifest.csv", "\uFEFF" + F.manifest(report), "text/csv");
+  $("diffCsv").onclick = () => {
+    if (delta) download("FrameWeft-changes.csv", "\uFEFF" + F.comparisonCsv(delta), "text/csv");
+  };
   $("json").onclick = () => download("FrameWeft-report.json", JSON.stringify({ ...report, source, comparison: delta }) + "\n", "application/json");
   strings();
   demo();
