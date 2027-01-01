@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0 — 2027-01-01
+
+- Find shared ready runs across every recognized sequence, check individual frames and export compact coverage CSV or JSON.
+- Distinguish all-empty layers from duplicates and unknown sizes. Use a shared step without expanding gaps. Add 150 seeded comparisons with a per-frame reference.
+
 ## 0.4.0 — 2027-01-01
 
 - Compare an earlier render against missing, zero-byte and conflicting frames in the current pass. Preview candidates, needed renders and manual checks. Export recovery CSV or comparison JSON.

@@ -2,7 +2,7 @@
 
 FrameWeft 用于在渲染交付前检查图像序列。它完全在本机运行，不依赖运行时第三方包，同时提供浏览器应用和 Node.js 命令行工具。
 
-[打开单文件应用](https://github.com/yeliuben-cloud/frameweft/releases/latest/download/FrameWeft.html) · [查看 v0.4.0 发布页](https://github.com/yeliuben-cloud/frameweft/releases/tag/v0.4.0) · [English](README.md)
+[打开单文件应用](https://github.com/yeliuben-cloud/frameweft/releases/latest/download/FrameWeft.html) · [查看 v0.5.0 发布页](https://github.com/yeliuben-cloud/frameweft/releases/tag/v0.5.0) · [English](README.md)
 
 ![FrameWeft 序列覆盖预览](preview.svg)
 
@@ -40,6 +40,22 @@ node cli.cjs --strict --dir renders
 ~~~
 
 --strict 在报告包含警告、被忽略名称或错误时返回状态码 1。参数错误和无法读取的 UTF-8 输入返回状态码 2。
+
+## 哪些帧的图层已齐备
+
+展开 **跨图层齐备区间**。内置示例把四组序列一起检查，有 41 帧齐备，最长连续段为 1001–1011。点 1021 可查到灯光层的空文件，输入 1026 可定位重号。
+
+~~~sh
+node cli.cjs --dir shot --start 1001 --end 1100 --format coverage > coverage.csv
+~~~
+
+一次导入一个镜头。所有识别到的序列都是必需图层，搜索不缩小范围。完全没有文件的图层无法被发现。公用时间轴以指定起点或全组最早帧为准，按步长取到指定终点或最晚帧以内，和各序列单独推算的自动起点相互独立。正式交付建议明确填写起止帧。
+
+- `blocked` 至少一层缺帧，或该层所有副本都是零字节。
+- `review` 没有缺失或全空的层，但有重号或大小未知。粘贴的文件名均无法确定大小。
+- `ready` 每层恰有一份已知非空文件。仍需人工检查画面内容。
+
+CSV 省略路径，各项数字是每帧受影响的图层数。相邻采样点计数一致时会合为一段，涉及的图层可能不同。输入帧号可查看实际序列名。JSON 的 `coverage` 包含公用时间轴、汇总、区间和最长齐备段，并列时取最早一段。`--format coverage` 下开启 `--strict`，遇到需复查或缺失、全空的帧也返回 1。与前一轮的比较请单独执行。
 
 ## 生成补渲清单
 
@@ -95,7 +111,7 @@ node cli.cjs --compare examples/before.txt examples/after.txt --format recovery
 ## 开发
 
 ~~~
-node --test test.cjs recovery.test.cjs
+node --test test.cjs recovery.test.cjs coverage.test.cjs
 node build.cjs dist/FrameWeft.html
 ~~~
 

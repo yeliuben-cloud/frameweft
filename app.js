@@ -21,6 +21,8 @@
     copy: ["复制缺帧", "Copy gaps"], csv: ["导出 CSV", "Export CSV"], json: ["导出 JSON", "Export JSON"],
     chunk: ["每批最多帧数", "Max frames per job"], jobCsv: ["导出补渲 CSV", "Export plan CSV"],
     diffCsv: ["导出变化 CSV", "Export changes CSV"],
+    coverageCsv: ["导出齐备区间 CSV", "Export coverage CSV"],
+    checkFrame: ["检查帧号", "Inspect frame"], checkLayers: ["查看图层", "Show layers"],
     recoveryCsv: ["导出恢复清单 CSV", "Export recovery CSV"],
     only: ["仅问题", "Issues only"], cancel: ["取消", "Cancel"], close: ["关闭", "Close"],
     inspect: ["检查清单", "Check list"], manual: ["自动复制不可用，请复制选中的文本。", "Copy the selected text manually."],
@@ -68,7 +70,7 @@
     $("notice").textContent = value || "";
   }
 
-  let plan = null, currentPlan = null, recovery = null;
+  let coverage = null, plan = null, currentPlan = null, recovery = null;
   let report = null, source = "", data = [], delta = null;
   let filter = false, page = 0, selected = "", binIndex = 0, revision = 0, pending = false;
   const PAGE = 12;
@@ -136,13 +138,15 @@
       recovery = delta ? F.recoveryPlan(report, fresh, delta) : null;
       data = next; source = type; report = fresh;
       plan = F.renderPlan(report);
+      coverage = F.coverage(report);
+      $("inspectFrame").value = coverage.grid ? String((coverage.rows.find(r => r.state !== "ready") || coverage.grid).first) : "";
       page = 0; filter = false; selected = ""; binIndex = 0;
       $("search").value = "";
       notice("");
       render();
       return true;
     } catch (e) {
-      if (replacing) { plan = currentPlan = null; data = []; source = ""; report = null; recovery = delta = null; }
+      if (replacing) { plan = currentPlan = null; data = []; source = ""; report = null; coverage = recovery = delta = null; }
       $("report").hidden = true;
       $("empty").hidden = !!data.length;
       notice(err(e), true);
@@ -182,6 +186,7 @@
       num(delta.lost) + " newly missing · " + num(delta.unpaired) + " unmatched");
     drawRecovery();
     drawPlan();
+    drawCoverage();
     $("board").hidden = !r.sequences;
     $("ignored").hidden = !r.ignored;
     $("ignored").open = r.ignored > 0 && !r.sequences;
@@ -189,6 +194,59 @@
     $("skips").replaceChildren(...report.ignored.slice(0, 80).map(x => el("div", L(x.reason) + " · " + x.path)));
     if (r.ignored > 80) $("skips").append(el("p", t("仅展示前 80 条，完整列表在报告中。", "First 80 shown. Export for the full list.")));
     renderList();
+  }
+
+  const coverageLabels = () => ({
+    ready: t("齐备", "Ready"), blocked: t("缺文件或空文件", "Blocked"), review: t("复查", "Review"),
+    missing: t("缺失", "Missing"), empty: t("全为空文件", "All empty"),
+    duplicate: t("重号", "Duplicate"), unknown: t("大小未知", "Size unknown")
+  });
+  function inspectFrame() {
+    const output = $("layerStatus");
+    output.replaceChildren();
+    if (!coverage?.grid) return;
+    const value = $("inspectFrame").value.trim();
+    const frame = /^-?\d+$/.test(value) ? Number(value) : NaN;
+    let issues;
+    try { issues = F.coverageAt(report, coverage, frame); }
+    catch { output.textContent = t("请填写范围内符合步长的帧号。", "Choose a frame on the shared grid."); return; }
+    if (!issues.length) {
+      output.textContent = t("第 " + frame + " 帧的全部图层齐备。", "All layers ready at frame " + frame + ".");
+      return;
+    }
+    const reason = coverageLabels();
+    output.append(el("b", frame + " · " + num(issues.length) + t(" 组需处理", " layers to check")));
+    for (const item of issues.slice(0, 20)) output.append(el("div", reason[item.reason] + " · " + item.label));
+    if (issues.length > 20) output.append(el("div", t("仅显示前 20 组。", "First 20 shown.")));
+  }
+  function drawCoverage() {
+    $("coverage").hidden = !coverage.grid;
+    $("coverageRows").replaceChildren();
+    if (!coverage.grid) return;
+    const { layers, totals: c, rows, longest } = coverage;
+    const names = coverageLabels();
+    $("coverageTitle").textContent = t("跨图层齐备区间", "Layer coverage") + " · " +
+      Object.keys(c).map(k => names[k] + " " + num(c[k])).join(" · ");
+    $("coverageHelp").textContent = t("将全部 " + num(layers) + " 组序列作为同一镜头的图层。每层恰有一份已知非空文件才算齐备，未检查图像内容。请选择同一镜头，搜索不会改变计算范围。",
+      "All " + num(layers) + " sequences count as layers of one shot. Ready means one known nonempty file per layer. Pixels are unchecked. Import one shot at a time. Search has no effect.");
+    $("coverageBest").textContent = longest ? t("最长齐备区间 ", "Longest ready run ") +
+      F.formatSpan(longest) + " · " + num(longest.count) + t(" 帧", " frames") : t("暂无齐备区间", "No ready run");
+    for (const row of rows.slice(0, 12)) {
+      const node = el("div", undefined, row.state);
+      const counts = ["missing", "empty", "duplicate", "unknown"].filter(k => row[k])
+        .map(k => names[k] + " " + row[k]).join(" · ");
+      const jump = action(F.formatSpan(row), () => {
+        $("inspectFrame").value = String(row.first);
+        inspectFrame();
+        $("inspectFrame").focus();
+      }, "subtle");
+      jump.title = t("检查首帧", "Inspect first frame");
+      node.append(el("b", names[row.state]), el("span", counts || num(row.count) + t(" 帧", " frames")), jump);
+      $("coverageRows").append(node);
+    }
+    $("coverageInfo").textContent = t("每段显示每帧的问题图层数。点区间检查首帧，或输入任意帧号。", "Counts are layers per frame. Click a run to inspect its first frame or enter a frame below.") +
+      (rows.length > 12 ? t(" 仅预览前 12 段，CSV 含全部区间。", " First 12 shown. CSV includes all runs.") : "");
+    inspectFrame();
   }
 
   function drawRecovery() {
@@ -489,6 +547,10 @@
     source = ""; data = []; report = delta = recovery = plan = currentPlan = null;
     drawRecovery();
     $("chunk").value = "";
+    coverage = null;
+    $("coverage").open = false;
+    $("coverageRows").replaceChildren();
+    $("layerStatus").replaceChildren();
     $("jobs").open = false;
     $("jobRows").replaceChildren();
     for (const id of ["names", "search", "copyText", "fileInput", "folderInput"]) $(id).value = "";
@@ -563,6 +625,11 @@
   $("copy").onclick = () => copy(F.missingList(report));
   $("csv").onclick = () => download("FrameWeft-manifest.csv", "\uFEFF" + F.manifest(report), "text/csv");
   $("chunk").oninput = drawPlan;
+  $("inspect").onsubmit = e => { e.preventDefault(); inspectFrame(); };
+  $("inspectFrame").oninput = () => $("layerStatus").replaceChildren();
+  $("coverageCsv").onclick = () => {
+    if (coverage?.grid) download("FrameWeft-coverage.csv", "\uFEFF" + F.coverageCsv(coverage), "text/csv");
+  };
   $("jobCsv").onclick = () => {
     if (currentPlan?.rows.length) download("FrameWeft-plan.csv", "\uFEFF" + F.planCsv(currentPlan), "text/csv");
   };
@@ -572,7 +639,7 @@
   $("diffCsv").onclick = () => {
     if (delta) download("FrameWeft-changes.csv", "\uFEFF" + F.comparisonCsv(delta), "text/csv");
   };
-  $("json").onclick = () => download("FrameWeft-report.json", JSON.stringify({ ...report, source, comparison: delta, recovery }) + "\n", "application/json");
+  $("json").onclick = () => download("FrameWeft-report.json", JSON.stringify({ ...report, source, comparison: delta, recovery, coverage }) + "\n", "application/json");
   strings();
   demo();
 })();

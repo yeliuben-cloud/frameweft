@@ -2,7 +2,7 @@
 
 FrameWeft checks image sequences before a render handoff. It runs locally, has no runtime dependencies, and ships as a browser app plus a Node.js CLI.
 
-[Try the single-file app](https://github.com/yeliuben-cloud/frameweft/releases/latest/download/FrameWeft.html) · [Download the v0.4.0 release](https://github.com/yeliuben-cloud/frameweft/releases/tag/v0.4.0) · [中文说明](README.zh-CN.md)
+[Try the single-file app](https://github.com/yeliuben-cloud/frameweft/releases/latest/download/FrameWeft.html) · [Download the v0.5.0 release](https://github.com/yeliuben-cloud/frameweft/releases/tag/v0.5.0) · [中文说明](README.zh-CN.md)
 
 ![FrameWeft sequence coverage preview](preview.svg)
 
@@ -40,6 +40,22 @@ node cli.cjs --strict --dir renders
 ~~~
 
 The --strict flag exits with status 1 when the report contains a warning, an ignored name or an error. Invalid arguments and unreadable UTF-8 input exit with status 2.
+
+## Which frames have every layer?
+
+Open **Layer coverage**. In the sample, all four sequences are checked together. 41 frames have a known nonempty file in each layer. Select the run at 1021 to find the empty lighting pass. Inspect 1026 for a duplicate. The longest ready run is 1001–1011.
+
+~~~sh
+node cli.cjs --dir shot --start 1001 --end 1100 --format coverage > coverage.csv
+~~~
+
+Import one shot at a time. Every recognized sequence is required, including those outside the search filter. An entirely absent layer has no filenames to identify it. The shared grid starts at the earliest observed frame unless specified. It advances by `step` through the last requested or observed frame, rounding down to a grid point. Pin both ends for a production check. This grid is independent of per-sequence automatic starts.
+
+- `blocked` means at least one layer is missing or all its copies are empty.
+- `review` means there is a duplicate or an unknown size, with no blocked layer. A pasted name has unknown size.
+- `ready` requires exactly one known nonempty file per layer. File contents and image quality are unchecked.
+
+CSV omits paths. Counts are affected layers per frame. Neighboring samples with identical counts share a row even if the affected layers differ. Inspect any frame to see the actual names. JSON adds `coverage` with the grid, totals, runs and earliest longest ready run. In `--format coverage`, `--strict` also exits 1 on any review or blocked frame. Run comparisons separately.
 
 ## Plan the next render
 
@@ -100,7 +116,7 @@ The list example marks 1005 as `review` because a name alone cannot establish si
 ## Development
 
 ~~~
-node --test test.cjs recovery.test.cjs
+node --test test.cjs recovery.test.cjs coverage.test.cjs
 node build.cjs dist/FrameWeft.html
 ~~~
 

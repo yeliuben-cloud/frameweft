@@ -15,12 +15,13 @@ const usage = [
   "  node cli.cjs --compare first-pass --dir second-pass --start 1 --end 120",
   "",
   "  node cli.cjs --dir renders --format plan --chunk 12",
+  "  node cli.cjs --dir shot --format coverage > coverage.csv",
   "  --dir PATH     Walk a folder recursively, skipping symbolic links",
   "  --compare OLD  Compare a prior list (folder when --dir is used) with this scan",
   "  --start N      Expected first frame in each sequence",
   "  --end N        Inclusive upper bound",
   "  --step N       Frame increment, default 1",
-  "  --format F     summary, gaps, csv, json, changes, recovery or plan (re-render CSV)",
+  "  --format F     summary, gaps, csv, json, changes, recovery, coverage or plan",
   "  --chunk N      Maximum frames per render job, for --format plan only",
   "  --strict       Exit 1 for a current issue, ignored name or unmatched sequence",
   "  -              Read a name list from stdin. No image files are decoded."
@@ -47,11 +48,11 @@ function argumentsFor(argv) {
     } else throw Error("Unknown option " + arg);
   }
   if (flags.dir && flags.file !== undefined) throw Error("Choose a directory or a list");
-  if (!["summary", "gaps", "csv", "json", "changes", "plan", "recovery"].includes(flags.format)) throw Error("Unknown output format");
+  if (!["summary", "gaps", "csv", "json", "changes", "plan", "recovery", "coverage"].includes(flags.format)) throw Error("Unknown output format");
   if (flags.chunk && flags.format !== "plan") throw Error("Use --chunk with --format plan");
   if (flags.format === "recovery" && !flags.compare) throw Error("Use --compare with --format recovery");
   if (flags.format === "changes" && !flags.compare) throw Error("Use --compare with --format changes");
-  if (flags.compare && ["csv", "gaps", "plan"].includes(flags.format)) throw Error("Choose summary, json, recovery or changes to compare");
+  if (flags.compare && ["csv", "gaps", "plan", "coverage"].includes(flags.format)) throw Error("Choose summary, json, recovery or changes to compare");
   if (flags.compare === "-" && (flags.dir || !flags.file || flags.file === "-"))
     throw Error("Only one list can use stdin");
   return flags;
@@ -120,9 +121,14 @@ async function main(argv) {
   if (delta) result.comparison = delta;
   if (delta && ["recovery", "json"].includes(opts.format))
     result.recovery = F.recoveryPlan(baseline, result, delta);
+  if (["coverage", "json"].includes(opts.format)) result.coverage = F.coverage(result);
   const r = result.totals;
   let output;
   if (opts.format === "json") output = JSON.stringify(result) + "\n";
+  else if (opts.format === "coverage") {
+    if (!result.coverage.layers) throw Error("No numbered sequences for coverage");
+    output = F.coverageCsv(result.coverage);
+  }
   else if (opts.format === "recovery") output = F.recoveryCsv(result.recovery);
   else if (opts.format === "changes") output = F.comparisonCsv(delta);
   else if (opts.format === "plan") {
@@ -153,7 +159,8 @@ async function main(argv) {
     output = lines.join("\n") + "\n";
   }
   process.stdout.write(output);
-  if (opts.strict && (!result.clean || delta?.unpaired)) process.exitCode = 1;
+  if (opts.strict && (!result.clean || delta?.unpaired ||
+      (opts.format === "coverage" && (result.coverage.totals.review || result.coverage.totals.blocked)))) process.exitCode = 1;
 }
 main(process.argv.slice(2)).catch(error => {
   const reason = error.message === "too-many-batches" ? "Over 20,000 rows. Increase --chunk or omit it." :

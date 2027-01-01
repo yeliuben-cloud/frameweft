@@ -79,6 +79,23 @@
       </div>
       <div id="stats"></div>
       <div id="delta" hidden></div>
+      <details id="coverage">
+        <summary id="coverageTitle"></summary>
+        <div class="jobBody">
+          <p id="coverageHelp"></p>
+          <div class="jobSettings">
+            <strong id="coverageBest"></strong>
+            <button class="primary" id="coverageCsv" data-t="coverageCsv"></button>
+          </div>
+          <div id="coverageRows"></div>
+          <p id="coverageInfo"></p>
+          <form id="inspect" class="jobSettings">
+            <label><span data-t="checkFrame"></span><input id="inspectFrame" maxlength="12" inputmode="numeric"></label>
+            <button type="submit" data-t="checkLayers"></button>
+          </form>
+          <div id="layerStatus" role="status"></div>
+        </div>
+      </details>
       <details id="recovery" hidden>
         <summary id="recoveryTitle"></summary>
         <div class="jobBody">

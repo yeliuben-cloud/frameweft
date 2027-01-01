@@ -181,7 +181,15 @@ dialog .buttons{justify-content:flex-end;margin-top:15px}
   #names,input[type=search]{font-size:16px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
-#jobs,#recovery{background:white;border:1px solid #cbdcd1;border-radius:12px;overflow:hidden;margin:0 0 16px}
+#coverageRows>div{display:grid;grid-template-columns:minmax(112px,.8fr) 2fr auto;align-items:center;gap:8px;border-top:1px solid var(--line);padding:7px 0;font-size:13px}
+#coverageRows button{font-family:var(--mono);overflow-wrap:anywhere;white-space:normal;min-width:0}
+#coverageRows .blocked b{color:var(--red)}
+#coverageRows .ready b,#coverageBest{color:var(--green)}
+#coverageRows .review b{color:var(--orange)}
+#layerStatus{overflow-wrap:anywhere;font-size:13px;line-height:1.8}
+#inspectFrame{width:130px}
+@media(max-width:650px){#coverageRows>div{grid-template-columns:1fr}#coverageCsv{width:100%}}
+#jobs,#recovery,#coverage{background:white;border:1px solid #cbdcd1;border-radius:12px;overflow:hidden;margin:0 0 16px}
 #recovery summary{background:#e1edf9!important;color:#204f7d!important}
 #recoveryRows>div{display:grid;grid-template-columns:140px minmax(0,1fr) auto;align-items:center;border-top:1px solid var(--line);gap:10px;padding:9px 0;font-size:13px}
 #recoveryRows code{font:inherit;font-family:var(--mono);overflow-wrap:anywhere}
@@ -192,7 +200,7 @@ dialog .buttons{justify-content:flex-end;margin-top:15px}
 #recoveryRows span{overflow-wrap:anywhere}
 #recoveryMore{margin-top:8px}
 @media(max-width:650px){#recoveryRows>div{grid-template-columns:minmax(0,1fr);gap:4px}#recoveryCsv{width:100%}}
-#jobs summary,#recovery summary{font-weight:650;cursor:pointer;color:var(--green);background:#e8f1e8;padding:13px 18px;letter-spacing:.01em}
+#jobs summary,#recovery summary,#coverage summary{font-weight:650;cursor:pointer;color:var(--green);background:#e8f1e8;padding:13px 18px;letter-spacing:.01em}
 #jobs summary:hover{background:#deeddf}
 .jobBody{padding:15px 18px 13px}
 .jobBody p{color:var(--dim);font-size:13px;overflow-wrap:anywhere}

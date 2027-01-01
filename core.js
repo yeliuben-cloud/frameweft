@@ -5,7 +5,7 @@
 })(this, function () {
   "use strict";
 
-  const VERSION = "0.4.0";
+  const VERSION = "0.5.0";
   const MAX_FILES = 100000, MAX_FRAME = 2147483647, MAX_STEP = 100000;
   const MAX_PATH = 4096, MAX_TEXT = 8388608, MAX_CSV_ROWS = 10000;
   const formats = new Set("png jpg jpeg exr tif tiff webp bmp dpx cin hdr tga psd avif".split(" "));
@@ -490,6 +490,98 @@
   }
 
   // A single folder's root is the scan boundary. Preserve its subdirectories.
+  function layerState(files, i, j) {
+    if (i === j) return "missing";
+    for (let k = i; k < j; k++) {
+      if (files[k].empty !== true)
+        return j - i > 1 ? "duplicate" : files[k].empty === null ? "unknown" : "ready";
+    }
+    return "empty";
+  }
+
+  // Build one shared grid. Visit observed frames and boundaries, never the empty
+  // space between them. A per-sequence automatic start can have a different phase.
+  function coverage(report) {
+    const { sequences, rules: { start, end, step } } = report;
+    const layers = sequences.length;
+    const plan = { layers, grid: null, totals: { ready: 0, review: 0, blocked: 0 }, longest: null, rows: [] };
+    if (!layers) return plan;
+    let low = Infinity, high = -Infinity;
+    for (const q of sequences) { low = Math.min(low, q.min); high = Math.max(high, q.max); }
+    const first = start ?? Math.min(low, end ?? low);
+    const last = first + Math.floor(((end ?? Math.max(high, first)) - first) / step) * step;
+    plan.grid = span(first, last, step);
+    const byFrame = new Map();
+    const blank = () => ({ missing: layers, empty: 0, duplicate: 0, unknown: 0 });
+    for (const { files } of sequences) {
+      for (let i = 0, j; i < files.length; i = j) {
+        const f = files[i].frame;
+        j = i + 1;
+        while (j < files.length && files[j].frame === f) j++;
+        if (f < first || f > last || (f - first) % step) continue;
+        if (!byFrame.has(f)) byFrame.set(f, blank());
+        const group = byFrame.get(f);
+        group.missing--;
+        const state = layerState(files, i, j);
+        if (state !== "ready") group[state]++;
+      }
+    }
+    function add(a, b, c) {
+      if (a > b) return;
+      const state = c.missing || c.empty ? "blocked" : c.duplicate || c.unknown ? "review" : "ready";
+      let row = plan.rows.at(-1);
+      const run = span(a, b, step);
+      if (row && row.missing === c.missing && row.empty === c.empty &&
+          row.duplicate === c.duplicate && row.unknown === c.unknown) {
+        row.last = b;
+        row.count += run.count;
+      } else {
+        row = { ...run, state, ...c };
+        plan.rows.push(row);
+      }
+      plan.totals[state] += run.count;
+      if (state === "ready" && row.count > (plan.longest?.count || 0)) plan.longest = row;
+    }
+    let cursor = first;
+    for (const f of [...byFrame.keys()].sort((a, b) => a - b)) {
+      if (cursor < f) add(cursor, f - step, blank());
+      add(f, f, byFrame.get(f));
+      cursor = f + step;
+    }
+    if (cursor <= last) add(cursor, last, blank());
+    return plan;
+  }
+
+  // Counts can stay the same while the layer names change. Inspect an exact frame.
+  function coverageAt(report, plan, frame) {
+    const g = plan.grid;
+    if (!g || !Number.isSafeInteger(frame) || frame < g.first || frame > g.last ||
+        (frame - g.first) % g.step) throw Error("off-grid");
+    const issues = [];
+    for (const { label, files } of report.sequences) {
+      let lo = 0, hi = files.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (files[mid].frame < frame) lo = mid + 1;
+        else hi = mid;
+      }
+      let j = lo;
+      while (j < files.length && files[j].frame === frame) j++;
+      const reason = layerState(files, lo, j);
+      if (reason !== "ready") issues.push({ label, reason });
+    }
+    return issues;
+  }
+
+  function coverageCsv(plan) {
+    const lines = ["state,first,last,step,count,layers,missing,empty,duplicate,unknown"];
+    for (const row of plan.rows) {
+      lines.push([row.state, row.first, row.last, row.step, row.count, plan.layers,
+        row.missing, row.empty, row.duplicate, row.unknown].map(csv).join(","));
+    }
+    return lines.join("\r\n") + "\r\n";
+  }
+
   function relativeFiles(files) {
     return files.map(item => {
       const name = pathOf(item).replaceAll("\\", "/");
@@ -497,7 +589,7 @@
     });
   }
 
-  return { recoveryPlan, recoveryCsv, renderPlan, splitPlan, planCsv, relativeFiles, MAX_BATCH_ROWS,
+  return { coverage, coverageAt, coverageCsv, recoveryPlan, recoveryCsv, renderPlan, splitPlan, planCsv, relativeFiles, MAX_BATCH_ROWS,
     VERSION, MAX_FILES, MAX_FRAME, MAX_STEP, MAX_TEXT, MAX_CSV_ROWS, compareScans, comparisonCsv,
     parseFrameName, inferStep, settings, fromText, formatRange, formatSpan, analyze,
     manifest, missingList, timeline };
