@@ -11,6 +11,7 @@ const usage = [
   "  node cli.cjs --format csv names.txt > manifest.csv",
   "  node cli.cjs --format gaps -",
   "  node cli.cjs --compare before.txt after.txt --format changes",
+  "  node cli.cjs --compare old --dir current --format recovery",
   "  node cli.cjs --compare first-pass --dir second-pass --start 1 --end 120",
   "",
   "  node cli.cjs --dir renders --format plan --chunk 12",
@@ -19,7 +20,7 @@ const usage = [
   "  --start N      Expected first frame in each sequence",
   "  --end N        Inclusive upper bound",
   "  --step N       Frame increment, default 1",
-  "  --format F     summary, gaps, csv, json, changes or plan (re-render CSV)",
+  "  --format F     summary, gaps, csv, json, changes, recovery or plan (re-render CSV)",
   "  --chunk N      Maximum frames per render job, for --format plan only",
   "  --strict       Exit 1 for a current issue, ignored name or unmatched sequence",
   "  -              Read a name list from stdin. No image files are decoded."
@@ -46,22 +47,27 @@ function argumentsFor(argv) {
     } else throw Error("Unknown option " + arg);
   }
   if (flags.dir && flags.file !== undefined) throw Error("Choose a directory or a list");
-  if (!["summary", "gaps", "csv", "json", "changes", "plan"].includes(flags.format)) throw Error("Unknown output format");
+  if (!["summary", "gaps", "csv", "json", "changes", "plan", "recovery"].includes(flags.format)) throw Error("Unknown output format");
   if (flags.chunk && flags.format !== "plan") throw Error("Use --chunk with --format plan");
+  if (flags.format === "recovery" && !flags.compare) throw Error("Use --compare with --format recovery");
   if (flags.format === "changes" && !flags.compare) throw Error("Use --compare with --format changes");
-  if (flags.compare && ["csv", "gaps", "plan"].includes(flags.format)) throw Error("Choose summary, json or changes to compare");
+  if (flags.compare && ["csv", "gaps", "plan"].includes(flags.format)) throw Error("Choose summary, json, recovery or changes to compare");
   if (flags.compare === "-" && (flags.dir || !flags.file || flags.file === "-"))
     throw Error("Only one list can use stdin");
   return flags;
 }
 
 function scan(root) {
+  root = path.resolve(root);
   if (!fs.lstatSync(root).isDirectory()) throw Error("Expected a directory");
   const stack = [""], rows = [];
   let length = 0;
   while (stack.length) {
     const relative = stack.pop();
-    const dir = fs.opendirSync(path.join(root, relative));
+    const folder = path.join(root, relative);
+    const entry = fs.lstatSync(folder);
+    if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
+    const dir = fs.opendirSync(folder);
     try {
       let item;
       while ((item = dir.readSync())) {
@@ -104,17 +110,20 @@ async function main(argv) {
     if (!previous.length) throw Error("No input files in baseline");
     const report = F.analyze(previous, rules);
     if (!report.sequences.length) throw Error("No numbered sequences in baseline");
-    // Drop file-level details before loading another large render pass.
-    baseline = { sequences: report.sequences.map(({ key, label, expected, gaps }) => ({ key, label, expected, gaps })) };
+    // Recovery needs previous file sizes. Simple comparisons only need spans.
+    baseline = ["recovery", "json"].includes(opts.format) ? report : { sequences: report.sequences.map(({ key, label, expected, gaps }) => ({ key, label, expected, gaps })) };
   }
   const rows = opts.dir ? scan(opts.dir) : await readList(opts.file);
   if (!rows.length) throw Error("No input files");
   const result = F.analyze(rows, rules);
   const delta = baseline && F.compareScans(baseline, result);
   if (delta) result.comparison = delta;
+  if (delta && ["recovery", "json"].includes(opts.format))
+    result.recovery = F.recoveryPlan(baseline, result, delta);
   const r = result.totals;
   let output;
   if (opts.format === "json") output = JSON.stringify(result) + "\n";
+  else if (opts.format === "recovery") output = F.recoveryCsv(result.recovery);
   else if (opts.format === "changes") output = F.comparisonCsv(delta);
   else if (opts.format === "plan") {
     if (!result.sequences.length) throw Error("No numbered sequences to plan");

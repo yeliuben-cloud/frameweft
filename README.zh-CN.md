@@ -2,7 +2,7 @@
 
 FrameWeft 用于在渲染交付前检查图像序列。它完全在本机运行，不依赖运行时第三方包，同时提供浏览器应用和 Node.js 命令行工具。
 
-[打开单文件应用](https://github.com/yeliuben-cloud/frameweft/releases/latest/download/FrameWeft.html) · [查看 v0.3.0 发布页](https://github.com/yeliuben-cloud/frameweft/releases/tag/v0.3.0) · [English](README.md)
+[打开单文件应用](https://github.com/yeliuben-cloud/frameweft/releases/latest/download/FrameWeft.html) · [查看 v0.4.0 发布页](https://github.com/yeliuben-cloud/frameweft/releases/tag/v0.4.0) · [English](README.md)
 
 ![FrameWeft 序列覆盖预览](preview.svg)
 
@@ -74,10 +74,28 @@ node cli.cjs --compare pass1 --dir pass2 --start 1001 --end 1100 --format json
 
 变化 CSV 每行对应一段变化或一组未配对的序列，无变化时只保留表头。新增、移除、帧范围或步长改变的序列写入 JSON 的 `comparison.unmatched`，不计入补回或新增缺帧。`clean` 只反映本次检查，`--strict` 在比较时也会因存在未配对序列而返回 1。补回的帧号仍可能对应空文件，请同时复核本次的空文件和重号。单次检查才可用 `--format csv` 或 `--format gaps`。
 
+## 哪些帧可以尝试从上一版找回
+
+用“选择文件夹”先载入旧目录，再载入新目录。展开“从上次渲染恢复”查看前 8 行，CSV 可导出全部记录。命令行也能检查两个目录或随附的列表。
+
+```sh
+node cli.cjs --compare old-pass --dir current-pass --start 1001 --end 1100 --format recovery
+node cli.cjs --compare examples/before.txt examples/after.txt --format recovery
+```
+
+| 操作 | 含义 |
+| --- | --- |
+| `candidate` 候选 | 本次缺失或所有副本都为空，上次仅有一份且非空。使用前核对镜头版本、画面、命名和渲染设置。 |
+| `render` 重渲 | 上次也缺失，或者旧文件全为空。 |
+| `review` 复核 | 旧文件大小未知、旧版有多个可能冲突的副本，或当前重号中可能已有可用副本。 |
+| `unpaired` 未比较 | 序列标识或帧范围、步长不同，单列说明，排除在帧数统计之外。 |
+
+随附列表的 1005 帧只有名称，没有大小，只能标为“复核”。当前仅有一个大小未知的文件时按存在处理。比较模式的 JSON 在 `recovery` 中记录计数、明细和跳过的序列。CSV 会转义可能被表格当作公式的路径。分享前检查路径，尤须注意粘贴的绝对路径。程序不复制或覆盖文件，也无法判断画面是否损坏、渲染版本是否兼容。
+
 ## 开发
 
 ~~~
-node --test test.cjs
+node --test test.cjs recovery.test.cjs
 node build.cjs dist/FrameWeft.html
 ~~~
 

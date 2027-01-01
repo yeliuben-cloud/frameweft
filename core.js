@@ -5,7 +5,7 @@
 })(this, function () {
   "use strict";
 
-  const VERSION = "0.3.0";
+  const VERSION = "0.4.0";
   const MAX_FILES = 100000, MAX_FRAME = 2147483647, MAX_STEP = 100000;
   const MAX_PATH = 4096, MAX_TEXT = 8388608, MAX_CSV_ROWS = 10000;
   const formats = new Set("png jpg jpeg exr tif tiff webp bmp dpx cin hdr tga psd avif".split(" "));
@@ -409,6 +409,62 @@
     return { totals, rows };
   }
 
+  // Confine reuse candidates to a shared sequence identity and an identical grid.
+  // Sweep over actual old files, preserving unobserved runs as compact ranges.
+  function recoveryPlan(before, after, delta = compareScans(before, after)) {
+    const totals = { candidate: 0, render: 0, review: 0 };
+    const rows = [], prior = new Map(before.sequences.map(q => [q.key, q]));
+    const skipped = delta.unmatched.map(item => ({ ...item }));
+    for (const q of after.sequences) {
+      const old = prior.get(q.key);
+      if (!old || ["first", "last", "step"].some(k => old.expected[k] !== q.expected[k])) continue;
+      const planned = renderPlan({ sequences: [q] });
+      let i = 0;
+      const files = old.files;
+      for (const job of planned.rows) {
+        const { first, last, step } = job;
+        function put(action, previous, a, b, source = null) {
+          if (b < a) return;
+          const range = span(a, b, step);
+          totals[action] += range.count;
+          rows.push({ sequence: q.label, action, current: job.reason, previous, source, ...range });
+        }
+        if (job.action === "review") {
+          put("review", "not-checked", first, last);
+          continue;
+        }
+        let cursor = first;
+        while (i < files.length && files[i].frame < first) i++;
+        while (i < files.length && files[i].frame <= last) {
+          const start = i, frame = files[i].frame;
+          let allEmpty = true;
+          do {
+            if (files[i++].empty !== true) allEmpty = false;
+          } while (i < files.length && files[i].frame === frame);
+          if ((frame - first) % step) continue;
+          put("render", "missing", cursor, frame - step);
+          if (allEmpty) put("render", "empty", frame, frame);
+          else if (i - start > 1) put("review", "duplicate", frame, frame);
+          else if (files[start].empty == null) put("review", "size-unknown", frame, frame, files[start].path);
+          else put("candidate", "nonempty", frame, frame, files[start].path);
+          cursor = frame + step;
+        }
+        put("render", "missing", cursor, last);
+      }
+    }
+    return { compared: delta.compared, totals, rows, skipped };
+  }
+
+  function recoveryCsv(plan) {
+    const columns = ["sequence", "action", "current", "previous", "first", "last", "step", "count", "source"];
+    const lines = [columns.join(",")];
+    for (const row of plan.rows) lines.push(columns.map(key => csv(row[key])).join(","));
+    for (const item of plan.skipped) {
+      lines.push([item.label, "unpaired", item.reason, "", "", "", "", "", ""].map(csv).join(","));
+    }
+    return lines.join("\r\n") + "\r\n";
+  }
+
   const MAX_BATCH_ROWS = 20000;
   function splitPlan(plan, size) {
     const chunk = option(size, 1, MAX_FRAME, null, "bad-chunk");
@@ -441,7 +497,7 @@
     });
   }
 
-  return { renderPlan, splitPlan, planCsv, relativeFiles, MAX_BATCH_ROWS,
+  return { recoveryPlan, recoveryCsv, renderPlan, splitPlan, planCsv, relativeFiles, MAX_BATCH_ROWS,
     VERSION, MAX_FILES, MAX_FRAME, MAX_STEP, MAX_TEXT, MAX_CSV_ROWS, compareScans, comparisonCsv,
     parseFrameName, inferStep, settings, fromText, formatRange, formatSpan, analyze,
     manifest, missingList, timeline };

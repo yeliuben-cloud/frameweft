@@ -21,6 +21,7 @@
     copy: ["复制缺帧", "Copy gaps"], csv: ["导出 CSV", "Export CSV"], json: ["导出 JSON", "Export JSON"],
     chunk: ["每批最多帧数", "Max frames per job"], jobCsv: ["导出补渲 CSV", "Export plan CSV"],
     diffCsv: ["导出变化 CSV", "Export changes CSV"],
+    recoveryCsv: ["导出恢复清单 CSV", "Export recovery CSV"],
     only: ["仅问题", "Issues only"], cancel: ["取消", "Cancel"], close: ["关闭", "Close"],
     inspect: ["检查清单", "Check list"], manual: ["自动复制不可用，请复制选中的文本。", "Copy the selected text manually."],
     onePerLine: ["每行一个文件名或路径，保留重复行以检查重号。", "One filename or path per line. Repeated lines count as duplicates."],
@@ -67,7 +68,7 @@
     $("notice").textContent = value || "";
   }
 
-  let plan = null, currentPlan = null;
+  let plan = null, currentPlan = null, recovery = null;
   let report = null, source = "", data = [], delta = null;
   let filter = false, page = 0, selected = "", binIndex = 0, revision = 0, pending = false;
   const PAGE = 12;
@@ -132,6 +133,7 @@
       if (!next.length) throw Error("empty");
       const fresh = F.analyze(next, readRules(type));
       delta = replacing && report && source === type && type !== "demo" ? F.compareScans(report, fresh) : null;
+      recovery = delta ? F.recoveryPlan(report, fresh, delta) : null;
       data = next; source = type; report = fresh;
       plan = F.renderPlan(report);
       page = 0; filter = false; selected = ""; binIndex = 0;
@@ -140,7 +142,7 @@
       render();
       return true;
     } catch (e) {
-      if (replacing) { plan = currentPlan = null; data = []; source = ""; report = null; delta = null; }
+      if (replacing) { plan = currentPlan = null; data = []; source = ""; report = null; recovery = delta = null; }
       $("report").hidden = true;
       $("empty").hidden = !!data.length;
       notice(err(e), true);
@@ -178,6 +180,7 @@
       "与上次相比，匹配 " + num(delta.compared) + " 组，补回 " + num(delta.recovered) + " 个编号，新增缺帧 " + num(delta.lost) + "，未比较 " + num(delta.unpaired) + " 组。",
       "Last scan · " + num(delta.compared) + " matched · " + num(delta.recovered) + " recovered · " +
       num(delta.lost) + " newly missing · " + num(delta.unpaired) + " unmatched");
+    drawRecovery();
     drawPlan();
     $("board").hidden = !r.sequences;
     $("ignored").hidden = !r.ignored;
@@ -186,6 +189,43 @@
     $("skips").replaceChildren(...report.ignored.slice(0, 80).map(x => el("div", L(x.reason) + " · " + x.path)));
     if (r.ignored > 80) $("skips").append(el("p", t("仅展示前 80 条，完整列表在报告中。", "First 80 shown. Export for the full list.")));
     renderList();
+  }
+
+  function drawRecovery() {
+    $("recovery").hidden = !recovery;
+    $("recoveryRows").replaceChildren();
+    if (!recovery) { $("recovery").open = false; return; }
+    const { totals, rows, skipped } = recovery;
+    $("recoveryTitle").textContent = t("从上次渲染恢复", "Recovery from prior pass") + "  ·  " +
+      t(num(totals.candidate) + " 帧候选，" + num(totals.render) + " 帧重渲，" + num(totals.review) + " 帧复核",
+        num(totals.candidate) + " candidates · " + num(totals.render) + " render · " + num(totals.review) + " review");
+    $("recoveryHelp").textContent = t(
+      "仅比较路径和帧范围一致的序列。旧版中唯一且非空的文件可作为候选。复制前须核对镜头版本、内容和文件名。工具不会复制或覆盖文件。",
+      "Only identical sequence keys and grids are compared. A single nonempty earlier file is a candidate. Check version, pixels and naming before using it. No files are copied.");
+    $("recoveryCount").textContent = t("已比较 " + num(recovery.compared) + " 组，排除 " + num(skipped.length) + " 组。",
+      num(recovery.compared) + " compared · " + num(skipped.length) + " excluded");
+    const names = { candidate:t("候选","Candidate"), review:t("复核","Review"), render:t("重渲","Render"),
+      unpaired:t("未比较","Unpaired"), missing:t("缺失","Missing"), empty:t("空文件","Empty"),
+      duplicate:t("重号","Duplicate"), nonempty:t("非空","Nonempty"), "not-checked":t("未检查","Unchecked"),
+      "size-unknown":t("大小未知","Size unknown"), "new-sequence":t("新增序列","New sequence"),
+      "removed-sequence":t("移除序列","Removed sequence"), "grid-changed":t("范围不同","Different grid") };
+    function append(row) {
+      const node = el("div", undefined, row.action);
+      const path = el("code", row.source || row.sequence);
+      const state = row.action === "unpaired" ? names[row.current] :
+        t("当前 ", "Now ") + names[row.current] + t(" · 上次 ", " · Prior ") + names[row.previous];
+      path.append(el("small", state));
+      node.append(el("b", names[row.action]), path, el("span", row.count ? F.formatSpan(row) : "—"));
+      $("recoveryRows").append(node);
+    }
+    rows.slice(0,8).forEach(append);
+    for (const r of skipped.slice(0, Math.max(0,8-rows.length)))
+      append({ sequence:r.label, action:"unpaired", current:r.reason });
+    const count = rows.length + skipped.length;
+    $("recoveryCsv").disabled = !count;
+    $("recoveryMore").textContent = !count ? t("没有需要处理的帧。","No frames need attention.") :
+      (count > 8 ? t("预览前 8 行，CSV 导出全部 " + num(count) + " 行。", "Showing 8 of " + num(count) + " rows. CSV includes all.") : "") +
+      t("导出含相对路径，分享前请核对。", " Exports include paths. Check before sharing.");
   }
 
   function drawPlan() {
@@ -446,7 +486,8 @@
 
   function clear() {
     revision++; pending = false;
-    source = ""; data = []; report = delta = plan = currentPlan = null;
+    source = ""; data = []; report = delta = recovery = plan = currentPlan = null;
+    drawRecovery();
     $("chunk").value = "";
     $("jobs").open = false;
     $("jobRows").replaceChildren();
@@ -525,10 +566,13 @@
   $("jobCsv").onclick = () => {
     if (currentPlan?.rows.length) download("FrameWeft-plan.csv", "\uFEFF" + F.planCsv(currentPlan), "text/csv");
   };
+  $("recoveryCsv").onclick = () => {
+    if (recovery) download("FrameWeft-recovery.csv", "\uFEFF" + F.recoveryCsv(recovery), "text/csv");
+  };
   $("diffCsv").onclick = () => {
     if (delta) download("FrameWeft-changes.csv", "\uFEFF" + F.comparisonCsv(delta), "text/csv");
   };
-  $("json").onclick = () => download("FrameWeft-report.json", JSON.stringify({ ...report, source, comparison: delta }) + "\n", "application/json");
+  $("json").onclick = () => download("FrameWeft-report.json", JSON.stringify({ ...report, source, comparison: delta, recovery }) + "\n", "application/json");
   strings();
   demo();
 })();

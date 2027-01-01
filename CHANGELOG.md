@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 — 2027-01-01
+
+- Compare an earlier render against missing, zero-byte and conflicting frames in the current pass. Preview candidates, needed renders and manual checks. Export recovery CSV or comparison JSON.
+- Keep unmatched grids separate, preserve compact gaps and check old sizes before suggesting a source.
+- Skip directory junctions during the CLI walk and verify the plan against a seeded frame-by-frame reference.
+
 ## 0.3.0 — 2027-01-01
 
 - Preview and export missing, all-empty and review-only duplicate frame ranges. Split render jobs by frame count, with a bounded output size.

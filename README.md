@@ -2,7 +2,7 @@
 
 FrameWeft checks image sequences before a render handoff. It runs locally, has no runtime dependencies, and ships as a browser app plus a Node.js CLI.
 
-[Try the single-file app](https://github.com/yeliuben-cloud/frameweft/releases/latest/download/FrameWeft.html) · [Download the v0.3.0 release](https://github.com/yeliuben-cloud/frameweft/releases/tag/v0.3.0) · [中文说明](README.zh-CN.md)
+[Try the single-file app](https://github.com/yeliuben-cloud/frameweft/releases/latest/download/FrameWeft.html) · [Download the v0.4.0 release](https://github.com/yeliuben-cloud/frameweft/releases/tag/v0.4.0) · [中文说明](README.zh-CN.md)
 
 ![FrameWeft sequence coverage preview](preview.svg)
 
@@ -79,10 +79,28 @@ The old list or folder follows `--compare`. Use `--dir` for two folders, matched
 
 A changed frame grid, a new sequence or a removed sequence appears under `comparison.unmatched` in JSON. These do not count as gains or losses. The changes CSV has one row per changed range or unmatched sequence. Unchanged pairs produce no rows. The JSON `clean` flag describes the current scan. In comparison mode `--strict` also fails on unmatched sequences. A recovered number may still have an empty file, so check the current scan for size and duplicate issues. Use `--format csv` or `--format gaps` without `--compare` for a single scan.
 
+## Can I recover a frame from the previous pass?
+
+Select the old folder, then the current folder with **Choose folder**. Open **Recovery from prior pass** and check each path before copying anything yourself. The first eight rows are shown, with all rows in the CSV. For the CLI, run either example below.
+
+```sh
+node cli.cjs --compare old-pass --dir current-pass --start 1001 --end 1100 --format recovery
+node cli.cjs --compare examples/before.txt examples/after.txt --format recovery
+```
+
+| Action | What to do |
+| --- | --- |
+| `candidate` | The current frame is missing or all copies are empty. Exactly one nonempty prior file exists. Check its version, pixels, naming and settings before reuse. |
+| `render` | No prior file exists on that frame or every prior copy is empty. |
+| `review` | A prior size is unknown, there are conflicting prior copies, or a current duplicate might already be usable. |
+| `unpaired` | The sequence key or frame grid differs. These sequences stay out of frame totals. |
+
+The list example marks 1005 as `review` because a name alone cannot establish size. A single current file of unknown size is treated as present. Report JSON in comparison mode includes `recovery` with frame counts, rows and skipped sequences. CSV paths are spreadsheet-escaped. Review paths before sharing, especially for pasted absolute paths. Nothing is copied or overwritten. The tool cannot detect corrupt pixels or incompatible renders.
+
 ## Development
 
 ~~~
-node --test test.cjs
+node --test test.cjs recovery.test.cjs
 node build.cjs dist/FrameWeft.html
 ~~~
 
