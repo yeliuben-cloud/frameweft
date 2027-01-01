@@ -351,3 +351,105 @@ test("CLI rejects invalid comparisons without polluting stdout", () => {
   assert.equal(z.status, 0, z.stderr);
   assert.match(z.stdout, /recovered,1002,1003,1,2/);
 });
+
+const sampleFile = (frame, size, prefix = "s.") => ({ path: prefix + frame + ".exr", size });
+test("render plan distinguishes gaps, empty frames and duplicate numbers on the expected grid", () => {
+  const files = [sampleFile(-2, 0), sampleFile(0, 0), sampleFile(0, 0), sampleFile(1, 0),
+    sampleFile(2, 1), sampleFile(2, 0), sampleFile(4), sampleFile(4, 0), sampleFile(8, 1), sampleFile(10, 0)];
+  const report = F.analyze(files, { start: 0, end: 9, step: 2 });
+  const plan = F.renderPlan(report);
+  assert.deepEqual(plan.totals, { missing: 1, empty: 1, review: 2, unknown: 1, render: 2 });
+  assert.deepEqual(plan.rows.map(x => [x.action, x.reason, x.first, x.last]), [
+    ["render", "empty", 0, 0], ["review", "duplicate", 2, 4], ["render", "missing", 6, 6]
+  ]);
+  assert.equal(report.totals.empty, 7);
+});
+test("lists with unknown sizes do not become empty frames", () => {
+  const p = F.renderPlan(F.analyze(list([1, 1, 2, 4])));
+  assert.deepEqual(p.totals, { missing: 1, empty: 0, review: 1, unknown: 3, render: 1 });
+  assert.equal(p.rows[0].action, "review");
+  assert.equal(p.rows[1].first, 3);
+});
+test("a compact multi-billion-frame gap stays bounded and rejects excessive batches", () => {
+  const p = F.renderPlan(F.analyze(list([-F.MAX_FRAME, F.MAX_FRAME])));
+  assert.equal(p.rows.length, 1);
+  assert.equal(p.totals.render, F.MAX_FRAME * 2 - 1);
+  assert.throws(() => F.splitPlan(p, 1), /too-many-batches/);
+  const big = F.splitPlan(p, F.MAX_FRAME);
+  assert.equal(big.rows.length, 2);
+  assert.equal(big.rows[1].last, F.MAX_FRAME - 1);
+  assert.ok(F.planCsv(p).length < 200);
+});
+test("chunk size counts actual frames and never splits manual reviews", () => {
+  const p = F.renderPlan(F.analyze(list([-8, 4, 4, 6, 6]), { step: 2 }));
+  const snapshot = JSON.stringify(p);
+  const split = F.splitPlan(p, "2");
+  assert.deepEqual(split.rows.map(r => [r.first, r.last, r.count]), [[-6, -4, 2], [-2, 0, 2], [2, 2, 1], [4, 6, 2]]);
+  assert.equal(F.splitPlan(p, 1).rows.at(-1).count, 2);
+  assert.equal(JSON.stringify(p), snapshot);
+  assert.equal(F.splitPlan(p, ""), p);
+  for (const v of ["-1", 0, "2.5", "1e2", "hello", F.MAX_FRAME + 1]) assert.throws(() => F.splitPlan(p, v), /bad-chunk/);
+});
+test("different folder names preserve relative sequence keys including nested shots", () => {
+  const a = F.relativeFiles([{ webkitRelativePath: "pass-1/shot/beauty.1.exr", size: 9 }, { path: "pass-1/shot/beauty.3.exr", size: 1 }]);
+  const b = F.relativeFiles([1, 2, 3].map(n => sampleFile(n, 3, "pass-2\\shot\\beauty.")));
+  assert.deepEqual(a[0], { path: "shot/beauty.1.exr", size: 9 });
+  assert.equal(F.compareScans(F.analyze(a), F.analyze(b)).recovered, 1);
+  assert.deepEqual(F.relativeFiles([{ name: "root.1.png", size: 0 }]), [{ path: "root.1.png", size: 0 }]);
+});
+test("plan CSV quotes spreadsheet-like names and has just the header for a complete render", () => {
+  const csv = F.planCsv(F.renderPlan(F.analyze([sampleFile(1, 0, '=one,"bad".')])));
+  assert.match(csv, /"'=one,""bad""\.\{frame\}\.exr",render,empty,1,1,1,1\r\n/);
+  const header = F.planCsv(F.renderPlan(F.analyze([sampleFile(1, 2)])));
+  assert.equal(header, "sequence,action,reason,first,last,step,count\r\n");
+});
+test("seeded plan check against a direct per-frame reference", () => {
+  let state = 4815;
+  const next = n => ((state = (Math.imul(1664525, state) + 1013904223) >>> 0) >>> 6) % n;
+  for (let round = 0; round < 250; round++) {
+    const step = 1 + next(6), start = -25, end = 27;
+    const files = [sampleFile(-31, 3)], expected = [];
+    for (let frame = -29; frame <= 28; frame++) {
+      const sizes = Array.from({ length: next(4) }, () => [undefined, 0, 3][next(3)]);
+      for (const size of sizes) files.push(sampleFile(frame, size));
+      if (frame < start || frame > end || (frame - start) % step) continue;
+      const code = sizes.length === 0 ? "missing" :
+        sizes.every(x => x === 0) ? "empty" : sizes.length > 1 ? "duplicate" : "";
+      if (code) expected.push([frame, code]);
+    }
+    const report = F.analyze(files, { start, end, step });
+    const plan = F.splitPlan(F.renderPlan(report), 1 + next(5));
+    const actual = plan.rows.flatMap(row => expand([row]).map(n => [n, row.reason]));
+    assert.deepEqual(actual, expected);
+    assert.equal(plan.totals.render, expected.filter(row => row[1] !== "duplicate").length);
+  }
+});
+test("CLI plan output is identical to the core and strict retains scan failures", () => {
+  const text = fs.readFileSync(example("after"), "utf8");
+  const p = F.renderPlan(F.analyze(F.fromText(text)));
+  const x = cli(["--format", "plan", "--strict", "--chunk", "2", "-"], text);
+  assert.equal(x.status, 1, x.stderr);
+  assert.equal(x.stdout, F.planCsv(F.splitPlan(p, 2)));
+  assert.match(x.stdout, /render,missing,1005,1005,1,1/);
+});
+test("CLI detects zero-byte frames without counting empty duplicates twice", t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "weft-plan-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  for (const [name, bytes] of [["s.01.png",""],["s.1.png",""],["s.03.png",""],["s.3.png","x"]]) fs.writeFileSync(path.join(root, name), bytes);
+  const x = cli(["--format", "plan", "--dir", root]);
+  assert.equal(x.status, 0, x.stderr);
+  assert.match(x.stdout, /render,empty,1,1,1,1/);
+  assert.match(x.stdout, /render,missing,2,2,1,1/);
+  assert.match(x.stdout, /review,duplicate,3,3,1,1/);
+  assert.equal(x.stdout.trim().split(/\r?\n/).length, 4);
+});
+test("invalid plans fail without printing partial CSV", () => {
+  for (const args of [["--chunk", "1"], ["--format", "plan", "--chunk", "0"],
+    ["--format", "plan", "--chunk", "1"], ["--format", "plan", "--compare", example("before")],
+    ["--format", "plan", "--format", "json"], ["--strict", "--strict"]]) {
+    const x = cli([...args, "-"], "x.0.png\nx.40000.png");
+    assert.equal(x.status, 2); assert.equal(x.stdout, "");
+  }
+  const noSequence = cli(["--format", "plan", "-"], "readme.txt");
+  assert.equal(noSequence.status, 2); assert.equal(noSequence.stdout, "");
+});

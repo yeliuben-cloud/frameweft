@@ -19,6 +19,7 @@
     empty: ["选择文件，或粘贴一行一个的文件名", "Choose files or paste one path per line"],
     emptyDesc: ["可将带帧号的不同镜头一起检查。", "You can scan several numbered shots at once."],
     copy: ["复制缺帧", "Copy gaps"], csv: ["导出 CSV", "Export CSV"], json: ["导出 JSON", "Export JSON"],
+    chunk: ["每批最多帧数", "Max frames per job"], jobCsv: ["导出补渲 CSV", "Export plan CSV"],
     diffCsv: ["导出变化 CSV", "Export changes CSV"],
     only: ["仅问题", "Issues only"], cancel: ["取消", "Cancel"], close: ["关闭", "Close"],
     inspect: ["检查清单", "Check list"], manual: ["自动复制不可用，请复制选中的文本。", "Copy the selected text manually."],
@@ -66,6 +67,7 @@
     $("notice").textContent = value || "";
   }
 
+  let plan = null, currentPlan = null;
   let report = null, source = "", data = [], delta = null;
   let filter = false, page = 0, selected = "", binIndex = 0, revision = 0, pending = false;
   const PAGE = 12;
@@ -76,6 +78,7 @@
     $("version").textContent = "v" + F.VERSION;
     document.querySelectorAll("[data-t]").forEach(e => { e.textContent = t(...text[e.dataset.t]); });
     document.querySelectorAll("[data-auto]").forEach(e => { e.placeholder = t("自动", "Auto"); });
+    $("chunk").placeholder = t("不拆分", "No split");
     $("help").title = t(...text.help);
     $("help").setAttribute("aria-label", t(...text.help));
     $("search").placeholder = t("搜索序列", "Search sequences");
@@ -89,6 +92,8 @@
         "Repeat the same import to compare gaps. Only identical names and frame grids are compared. Select a folder to distinguish identical names in subfolders."),
       t("对比后可导出变化 CSV。未配对的序列会标注为新增、移除或范围变化。路径可能包含个人信息。",
         "After two scans, export a changes CSV. Unmatched sequences are marked as new, removed or on a changed grid. Check paths before sharing."),
+      t("补渲清单只安排缺帧、所有副本均为零字节的帧。其余重号用 review 标记。批次按帧数拆分，不会自动提交渲染。",
+        "The plan schedules missing and all-empty frames. Other duplicates are marked for review. Job size counts frames. No jobs are submitted."),
       t("没有内容检测。零字节文件会单独标出，仍算作已有编号。粘贴的清单没有文件大小。重复帧指编号重复。",
         "No pixels are decoded. Zero-byte files count as present numbers and are flagged separately. Lists have no size information. Duplicates refer to numbers."),
       t("最多 100,000 个文件。缺帧超过 10,000 时 CSV 将连续缺帧合为区间。JSON 保留原始路径。CSV 会给可能被识别为公式的名称加单引号。",
@@ -107,7 +112,7 @@
     }
     files.push("S010/render.log");
     resetFields();
-    load(files, "demo");
+    load(files.map(path => ({ path, size: path === "S020/light.1021.exr" ? 0 : 1024 })), "demo");
   }
 
   function resetFields() { $("first").value = $("last").value = ""; $("step").value = "1"; }
@@ -128,13 +133,14 @@
       const fresh = F.analyze(next, readRules(type));
       delta = replacing && report && source === type && type !== "demo" ? F.compareScans(report, fresh) : null;
       data = next; source = type; report = fresh;
+      plan = F.renderPlan(report);
       page = 0; filter = false; selected = ""; binIndex = 0;
       $("search").value = "";
       notice("");
       render();
       return true;
     } catch (e) {
-      if (replacing) { data = []; source = ""; report = null; delta = null; }
+      if (replacing) { plan = currentPlan = null; data = []; source = ""; report = null; delta = null; }
       $("report").hidden = true;
       $("empty").hidden = !!data.length;
       notice(err(e), true);
@@ -172,6 +178,7 @@
       "与上次相比，匹配 " + num(delta.compared) + " 组，补回 " + num(delta.recovered) + " 个编号，新增缺帧 " + num(delta.lost) + "，未比较 " + num(delta.unpaired) + " 组。",
       "Last scan · " + num(delta.compared) + " matched · " + num(delta.recovered) + " recovered · " +
       num(delta.lost) + " newly missing · " + num(delta.unpaired) + " unmatched");
+    drawPlan();
     $("board").hidden = !r.sequences;
     $("ignored").hidden = !r.ignored;
     $("ignored").open = r.ignored > 0 && !r.sequences;
@@ -179,6 +186,49 @@
     $("skips").replaceChildren(...report.ignored.slice(0, 80).map(x => el("div", L(x.reason) + " · " + x.path)));
     if (r.ignored > 80) $("skips").append(el("p", t("仅展示前 80 条，完整列表在报告中。", "First 80 shown. Export for the full list.")));
     renderList();
+  }
+
+  function drawPlan() {
+    $("jobs").hidden = !report?.sequences.length;
+    if ($("jobs").hidden) return;
+    const { totals: c } = plan;
+    $("jobSummary").textContent = t("补渲清单", "Re-render plan") + "  ·  " +
+      t(num(c.render) + " 帧待补渲，" + num(c.review) + " 帧需复核",
+        num(c.render) + " to render · " + num(c.review) + " to review");
+    $("jobSummary").ariaLabel = $("jobSummary").textContent;
+    $("jobHelp").textContent = t(
+      "缺失 " + num(c.missing) + " 帧，全部副本为零字节 " + num(c.empty) + " 帧。其余重号只需复核。此清单包含当前范围内的所有序列。",
+      num(c.missing) + " missing · " + num(c.empty) + " with only empty copies. Other duplicates need review. Includes all sequences in the current scan.") +
+      (c.unknown ? t(" 有 " + num(c.unknown) + " 个帧号缺少大小信息。", " Size data incomplete for " + num(c.unknown) + " frame numbers.") : "");
+    $("jobRows").replaceChildren();
+    $("jobCsv").disabled = true;
+    currentPlan = null;
+    try {
+      currentPlan = F.splitPlan(plan, $("chunk").value.trim());
+    } catch (error) {
+      $("jobInfo").className = "jobError";
+      $("jobInfo").textContent = error.message === "too-many-batches"
+        ? t("拆分后超过 20,000 行，请增大批次或留空。", "Over 20,000 rows. Increase the batch size or clear it.")
+        : t("每批帧数应为 1 至 2147483647 的整数。", "Enter an integer from 1 to 2147483647.");
+      return;
+    }
+    const rows = currentPlan.rows;
+    $("jobCsv").disabled = !rows.length;
+    const messages = {
+      missing: t("补渲 · 缺失", "Render · missing"),
+      empty: t("补渲 · 空文件", "Render · empty"),
+      duplicate: t("复核 · 重号", "Review · duplicate")
+    };
+    for (const row of rows.slice(0, 8)) {
+      const item = el("div", undefined, row.action);
+      item.append(el("b", messages[row.reason]), el("code", row.sequence),
+        el("span", F.formatSpan(row) + "  ·  " + num(row.count) + t(" 帧", row.count === 1 ? " frame" : " frames")));
+      $("jobRows").append(item);
+    }
+    $("jobInfo").className = "";
+    $("jobInfo").textContent = !rows.length ? t("当前没有补渲或复核条目。", "No render or review jobs.") :
+      t("共 " + num(rows.length) + " 行", num(rows.length) + (rows.length === 1 ? " row" : " rows")) +
+      (rows.length > 8 ? t("，预览前 8 行，导出包含全部。", " · previewing 8, export includes all.") : "");
   }
 
   function renderList() {
@@ -385,7 +435,8 @@
         if (entries.some(e => e?.isDirectory)) throw Error("folder");
         for (const file of raw) push(file, file.webkitRelativePath || file.name);
       }
-      if (token === revision) load(files, folders ? "folder" : "files");
+      const singleRoot = entries.length === 1 && entries[0]?.isDirectory;
+      if (token === revision) load(singleRoot ? F.relativeFiles(files) : files, folders ? "folder" : "files");
     } catch (e) {
       if (token !== revision) return;
       clear();
@@ -395,7 +446,10 @@
 
   function clear() {
     revision++; pending = false;
-    source = ""; data = []; report = delta = null;
+    source = ""; data = []; report = delta = plan = currentPlan = null;
+    $("chunk").value = "";
+    $("jobs").open = false;
+    $("jobRows").replaceChildren();
     for (const id of ["names", "search", "copyText", "fileInput", "folderInput"]) $(id).value = "";
     for (const id of ["detail", "skips", "stats", "sequences", "delta", "pages", "sourceInfo", "source"]) $(id).replaceChildren();
     filter = false; selected = "";
@@ -447,7 +501,7 @@
       if (selected.length > F.MAX_FILES) { clear(); notice(t(...message["too-many-files"]), true); return; }
       const list = Array.from(selected, f => ({ path: f.webkitRelativePath || f.name, size: f.size }));
       input.value = "";
-      load(list, type);
+      load(type === "folder" ? F.relativeFiles(list) : list, type);
     };
   }
   const isFiles = e => Array.from(e.dataTransfer?.types || []).includes("Files");
@@ -467,6 +521,10 @@
   $("only").onclick = () => { filter = !filter; page = 0; renderList(); };
   $("copy").onclick = () => copy(F.missingList(report));
   $("csv").onclick = () => download("FrameWeft-manifest.csv", "\uFEFF" + F.manifest(report), "text/csv");
+  $("chunk").oninput = drawPlan;
+  $("jobCsv").onclick = () => {
+    if (currentPlan?.rows.length) download("FrameWeft-plan.csv", "\uFEFF" + F.planCsv(currentPlan), "text/csv");
+  };
   $("diffCsv").onclick = () => {
     if (delta) download("FrameWeft-changes.csv", "\uFEFF" + F.comparisonCsv(delta), "text/csv");
   };

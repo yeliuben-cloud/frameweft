@@ -2,7 +2,7 @@
 
 FrameWeft checks image sequences before a render handoff. It runs locally, has no runtime dependencies, and ships as a browser app plus a Node.js CLI.
 
-[Try the single-file app](https://github.com/yeliuben-cloud/frameweft/releases/latest/download/FrameWeft.html) · [Download the v0.2.0 release](https://github.com/yeliuben-cloud/frameweft/releases/tag/v0.2.0) · [中文说明](README.zh-CN.md)
+[Try the single-file app](https://github.com/yeliuben-cloud/frameweft/releases/latest/download/FrameWeft.html) · [Download the v0.3.0 release](https://github.com/yeliuben-cloud/frameweft/releases/tag/v0.3.0) · [中文说明](README.zh-CN.md)
 
 ![FrameWeft sequence coverage preview](preview.svg)
 
@@ -25,7 +25,7 @@ FrameWeft reads file names, relative paths and file sizes supplied by the browse
 
 Open index.html or the released FrameWeft.html in a browser. The released file embeds the CSS and JavaScript and can run offline.
 
-Use the file chooser for a set of files, the folder chooser for relative paths, or the paste dialog for a one-name-per-line list. The visual timeline summarizes long ranges without enumerating an absent billion-frame span.
+Use the file chooser for a set of files, the folder chooser for relative paths, or the paste dialog for a one-name-per-line list. Selecting or dropping a single folder removes its top-level name, so passes stored in differently named root folders can be compared. Dropping several folders preserves their names. The visual timeline summarizes long ranges without enumerating an absent billion-frame span.
 
 ## Node.js CLI
 
@@ -40,6 +40,25 @@ node cli.cjs --strict --dir renders
 ~~~
 
 The --strict flag exits with status 1 when the report contains a warning, an ignored name or an error. Invalid arguments and unreadable UTF-8 input exit with status 2.
+
+## Plan the next render
+
+Expand **Re-render plan** under the scan totals. The sample has five missing frame numbers, one all-empty frame and one duplicate to review. Set **Max frames per job** to 2 and export the plan. The gap 1012–1014 becomes two jobs, 1012–1013 and 1014.
+
+```sh
+node cli.cjs examples/after.txt --format plan
+node cli.cjs --dir renders --start 1001 --end 1100 --step 2 --format plan --chunk 12 > plan.csv
+```
+
+| Action | Reason | Rule |
+| --- | --- | --- |
+| `render` | `missing` | No file has the expected frame number. |
+| `render` | `empty` | Every copy of that number is known to be zero bytes. |
+| `review` | `duplicate` | Multiple copies exist and at least one has a nonzero or unknown size. |
+
+Only `render` rows count towards the re-render total. Filename lists cannot establish file size. Unknown sizes never trigger empty-file jobs. Off-step and out-of-range numbers remain in the scan report. The plan covers all sequences in the current scan, independent of search and issue filters. Check the scan report for other problems before handing off the CSV.
+
+`first` and `last` are inclusive. `count` measures actual frames at the indicated `step`. The default keeps each run compact. `--chunk N` splits render runs only, keeps review rows intact and rejects plans above 20,000 split-output rows. Increase the batch size or omit `--chunk` for very long spans. `--format plan` works on one scan and preserves `--strict` behavior. No files are changed or submitted to a renderer.
 
 ## Did the re-render fix the shot?
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 — 2027-01-01
+
+- Preview and export missing, all-empty and review-only duplicate frame ranges. Split render jobs by frame count, with a bounded output size.
+- Add `--format plan` and optional `--chunk` to the CLI. Keep explicitly stepped and very large ranges compact.
+- Compare two single-folder selections by relative path in the browser, matching CLI behavior even when pass folders have different names.
+- Add seeded per-frame reference checks, manual-review fixtures and CLI regression tests.
+
 ## 0.2.0
 
 - Compare two frame lists or render folders in the CLI using `--compare`.

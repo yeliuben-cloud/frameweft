@@ -2,7 +2,7 @@
 
 FrameWeft 用于在渲染交付前检查图像序列。它完全在本机运行，不依赖运行时第三方包，同时提供浏览器应用和 Node.js 命令行工具。
 
-[打开单文件应用](https://github.com/yeliuben-cloud/frameweft/releases/latest/download/FrameWeft.html) · [查看 v0.2.0 发布页](https://github.com/yeliuben-cloud/frameweft/releases/tag/v0.2.0) · [English](README.md)
+[打开单文件应用](https://github.com/yeliuben-cloud/frameweft/releases/latest/download/FrameWeft.html) · [查看 v0.3.0 发布页](https://github.com/yeliuben-cloud/frameweft/releases/tag/v0.3.0) · [English](README.md)
 
 ![FrameWeft 序列覆盖预览](preview.svg)
 
@@ -25,7 +25,7 @@ FrameWeft 只读取浏览器提供的文件名、相对路径和文件大小。�
 
 可以直接打开 index.html，也可以使用发布页中的 FrameWeft.html。发布文件已内嵌 CSS 和 JavaScript，可离线运行。
 
-选择文件适合检查一组文件，选择文件夹会保留相对路径，粘贴清单适合逐行输入名称。时间条会将很长的范围压缩成有限数量的格子，不会展开巨大的缺帧区间。
+选择文件适合检查一组文件，选择文件夹会保留相对路径，粘贴清单适合逐行输入名称。选择或拖入单个文件夹时去掉最外层目录名，可直接比较不同名称的两批输出。一次拖入多个目录时保留目录名。时间条会将很长的范围压缩成有限数量的格子，不会展开巨大的缺帧区间。
 
 ## Node.js 命令行
 
@@ -40,6 +40,25 @@ node cli.cjs --strict --dir renders
 ~~~
 
 --strict 在报告包含警告、被忽略名称或错误时返回状态码 1。参数错误和无法读取的 UTF-8 输入返回状态码 2。
+
+## 生成补渲清单
+
+展开统计下方的 **补渲清单**。内置示例有 5 个缺失帧号、1 个全部副本均为空的帧号和 1 个需复核的重号。将 **每批最多帧数** 设为 2，区间 1012–1014 会分成 1012–1013 和 1014 两批。点击 **导出补渲 CSV** 可保存全表。
+
+```sh
+node cli.cjs examples/after.txt --format plan
+node cli.cjs --dir renders --start 1001 --end 1100 --step 2 --format plan --chunk 12 > plan.csv
+```
+
+| 操作 | 原因 | 判定 |
+| --- | --- | --- |
+| `render` | `missing` | 预期帧号没有文件 |
+| `render` | `empty` | 这个帧号的所有文件均已确认为零字节 |
+| `review` | `duplicate` | 同一帧号有多个副本，且至少一个不为空或大小未知 |
+
+仅 `render` 行计入待补渲帧数。纯文件名清单没有文件大小，不会触发空文件补渲。范围外和偏离步长的编号只在原报告中标出。清单包含本次扫描的全部序列，不受搜索与筛选影响。交接前还应查看原报告中的其他问题。
+
+`first` 和 `last` 为含首尾的帧号，`count` 为按 `step` 实际渲染的帧数。默认合并连续区间。`--chunk N` 只拆分待补渲项，复核项保持原样。启用拆分后，若结果超过 20,000 行会拒绝导出，请增大批次或省略该参数。`--format plan` 用于单次扫描，保留 `--strict` 的退出码规则。工具不会修改文件或提交渲染任务。
 
 ## 补渲后还有哪些缺帧
 

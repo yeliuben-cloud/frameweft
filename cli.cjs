@@ -13,25 +13,32 @@ const usage = [
   "  node cli.cjs --compare before.txt after.txt --format changes",
   "  node cli.cjs --compare first-pass --dir second-pass --start 1 --end 120",
   "",
+  "  node cli.cjs --dir renders --format plan --chunk 12",
   "  --dir PATH     Walk a folder recursively, skipping symbolic links",
   "  --compare OLD  Compare a prior list (folder when --dir is used) with this scan",
   "  --start N      Expected first frame in each sequence",
   "  --end N        Inclusive upper bound",
   "  --step N       Frame increment, default 1",
-  "  --format F     summary, gaps, csv, json or changes (CSV of differences)",
+  "  --format F     summary, gaps, csv, json, changes or plan (re-render CSV)",
+  "  --chunk N      Maximum frames per render job, for --format plan only",
   "  --strict       Exit 1 for a current issue, ignored name or unmatched sequence",
   "  -              Read a name list from stdin. No image files are decoded."
 ].join("\n") + "\n";
 
 function argumentsFor(argv) {
+  const used = new Set();
   const flags = { format: "summary", strict: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
-    if (arg === "--strict") flags.strict = true;
-    else if (["--format", "--dir", "--start", "--end", "--step", "--compare"].includes(arg)) {
+    if (arg === "--strict") {
+      if (flags.strict) throw Error("Repeated option " + arg);
+      flags.strict = true;
+    }
+    else if (["--format", "--dir", "--start", "--end", "--step", "--compare", "--chunk"].includes(arg)) {
+      if (used.has(arg)) throw Error("Repeated option " + arg);
+      used.add(arg);
       const value = argv[++i];
       if (!value || value.startsWith("--")) throw Error("Missing argument for " + arg);
-      if (arg === "--compare" && flags.compare) throw Error("Choose one baseline");
       flags[arg.slice(2)] = value;
     } else if (arg === "-" || !arg.startsWith("-")) {
       if (flags.file !== undefined) throw Error("Choose one input");
@@ -39,9 +46,10 @@ function argumentsFor(argv) {
     } else throw Error("Unknown option " + arg);
   }
   if (flags.dir && flags.file !== undefined) throw Error("Choose a directory or a list");
-  if (!["summary", "gaps", "csv", "json", "changes"].includes(flags.format)) throw Error("Unknown output format");
+  if (!["summary", "gaps", "csv", "json", "changes", "plan"].includes(flags.format)) throw Error("Unknown output format");
+  if (flags.chunk && flags.format !== "plan") throw Error("Use --chunk with --format plan");
   if (flags.format === "changes" && !flags.compare) throw Error("Use --compare with --format changes");
-  if (flags.compare && ["csv", "gaps"].includes(flags.format)) throw Error("Choose summary, json or changes to compare");
+  if (flags.compare && ["csv", "gaps", "plan"].includes(flags.format)) throw Error("Choose summary, json or changes to compare");
   if (flags.compare === "-" && (flags.dir || !flags.file || flags.file === "-"))
     throw Error("Only one list can use stdin");
   return flags;
@@ -108,6 +116,10 @@ async function main(argv) {
   let output;
   if (opts.format === "json") output = JSON.stringify(result) + "\n";
   else if (opts.format === "changes") output = F.comparisonCsv(delta);
+  else if (opts.format === "plan") {
+    if (!result.sequences.length) throw Error("No numbered sequences to plan");
+    output = F.planCsv(F.splitPlan(F.renderPlan(result), opts.chunk));
+  }
   else if (opts.format === "csv") output = F.manifest(result);
   else if (opts.format === "gaps") {
     output = F.missingList(result);
@@ -135,6 +147,8 @@ async function main(argv) {
   if (opts.strict && (!result.clean || delta?.unpaired)) process.exitCode = 1;
 }
 main(process.argv.slice(2)).catch(error => {
-  console.error("FrameWeft: " + error.message);
+  const reason = error.message === "too-many-batches" ? "Over 20,000 rows. Increase --chunk or omit it." :
+    error.message === "bad-chunk" ? "--chunk must be an integer from 1 to " + F.MAX_FRAME : error.message;
+  console.error("FrameWeft: " + reason);
   process.exitCode = 2;
 });

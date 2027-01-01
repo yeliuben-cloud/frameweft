@@ -79,6 +79,18 @@
       </div>
       <div id="stats"></div>
       <div id="delta" hidden></div>
+      <details id="jobs">
+        <summary id="jobSummary"></summary>
+        <div class="jobBody">
+          <p id="jobHelp"></p>
+          <div class="jobSettings">
+            <label><span data-t="chunk"></span><input id="chunk" inputmode="numeric" maxlength="10"></label>
+            <button class="primary" id="jobCsv" data-t="jobCsv" disabled></button>
+          </div>
+          <div id="jobRows"></div>
+          <p id="jobInfo" role="status"></p>
+        </div>
+      </details>
       <div class="board" id="board">
         <div class="side">
           <div class="searchline">

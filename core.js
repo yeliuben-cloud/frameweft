@@ -5,7 +5,7 @@
 })(this, function () {
   "use strict";
 
-  const VERSION = "0.2.0";
+  const VERSION = "0.3.0";
   const MAX_FILES = 100000, MAX_FRAME = 2147483647, MAX_STEP = 100000;
   const MAX_PATH = 4096, MAX_TEXT = 8388608, MAX_CSV_ROWS = 10000;
   const formats = new Set("png jpg jpeg exr tif tiff webp bmp dpx cin hdr tga psd avif".split(" "));
@@ -371,7 +371,78 @@
     return rows.join("\r\n") + "\r\n";
   }
 
-  return { VERSION, MAX_FILES, MAX_FRAME, MAX_STEP, MAX_TEXT, MAX_CSV_ROWS, compareScans, comparisonCsv,
+  // Keep missing spans compact. A frame number with several files is safe to
+  // schedule as empty only when every one is known to be zero bytes.
+  function renderPlan(report) {
+    const rows = [];
+    const totals = { missing: 0, empty: 0, review: 0, unknown: 0, render: 0 };
+    for (const q of report.sequences) {
+      const { first, last, step } = q.expected;
+      const empty = [], review = [];
+      for (let i = 0; i < q.files.length;) {
+        const f = q.files[i].frame, start = i;
+        let allEmpty = true, unknown = false;
+        do {
+          const state = q.files[i++].empty;
+          if (state !== true) allEmpty = false;
+          if (state == null) unknown = true;
+        } while (i < q.files.length && q.files[i].frame === f);
+        if (f < first || f > last || (f - first) % step) continue;
+        if (unknown) totals.unknown++;
+        if (allEmpty) empty.push(f);
+        else if (i - start > 1) review.push(f);
+      }
+      totals.missing += q.missing;
+      totals.empty += empty.length;
+      totals.review += review.length;
+      const parts = [];
+      function add(ranges, action, reason) {
+        for (const range of ranges) parts.push({ sequence: q.label, action, reason, ...range });
+      }
+      add(q.gaps, "render", "missing");
+      add(runs(empty, step), "render", "empty");
+      add(runs(review, step), "review", "duplicate");
+      parts.sort((a, b) => a.first - b.first);
+      for (const part of parts) rows.push(part);
+    }
+    totals.render = totals.missing + totals.empty;
+    return { totals, rows };
+  }
+
+  const MAX_BATCH_ROWS = 20000;
+  function splitPlan(plan, size) {
+    const chunk = option(size, 1, MAX_FRAME, null, "bad-chunk");
+    if (chunk == null) return plan;
+    const length = plan.rows.reduce((n, row) => n + (row.action === "review" ? 1 : Math.ceil(row.count / chunk)), 0);
+    if (length > MAX_BATCH_ROWS) throw Error("too-many-batches");
+    const rows = [];
+    for (const r of plan.rows) {
+      if (r.action === "review" || r.count <= chunk) { rows.push(r); continue; }
+      for (let f = r.first; f <= r.last; f += chunk * r.step) {
+        const end = Math.min(r.last, f + (chunk - 1) * r.step);
+        rows.push({ ...r, ...span(f, end, r.step) });
+      }
+    }
+    return { totals: { ...plan.totals }, rows };
+  }
+
+  function planCsv(plan) {
+    const columns = ["sequence", "action", "reason", "first", "last", "step", "count"];
+    const lines = [columns.join(",")];
+    for (const row of plan.rows) lines.push(columns.map(k => csv(row[k])).join(","));
+    return lines.join("\r\n") + "\r\n";
+  }
+
+  // A single folder's root is the scan boundary. Preserve its subdirectories.
+  function relativeFiles(files) {
+    return files.map(item => {
+      const name = pathOf(item).replaceAll("\\", "/");
+      return { path: name.slice(name.indexOf("/") + 1), size: item.size };
+    });
+  }
+
+  return { renderPlan, splitPlan, planCsv, relativeFiles, MAX_BATCH_ROWS,
+    VERSION, MAX_FILES, MAX_FRAME, MAX_STEP, MAX_TEXT, MAX_CSV_ROWS, compareScans, comparisonCsv,
     parseFrameName, inferStep, settings, fromText, formatRange, formatSpan, analyze,
     manifest, missingList, timeline };
 });
