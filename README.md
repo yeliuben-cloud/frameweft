@@ -2,7 +2,7 @@
 
 FrameWeft checks image sequences before a render handoff. It runs locally, has no runtime dependencies, and ships as a browser app plus a Node.js CLI.
 
-[Try the single-file app](https://github.com/yeliuben-cloud/frameweft/releases/latest/download/FrameWeft.html) · [Download the v0.5.0 release](https://github.com/yeliuben-cloud/frameweft/releases/tag/v0.5.0) · [中文说明](README.zh-CN.md)
+[Try the single-file app](https://github.com/yeliuben-cloud/frameweft/releases/latest/download/FrameWeft.html) · [Download the v0.6.0 release](https://github.com/yeliuben-cloud/frameweft/releases/tag/v0.6.0) · [中文说明](README.zh-CN.md)
 
 ![FrameWeft sequence coverage preview](preview.svg)
 
@@ -56,6 +56,21 @@ Import one shot at a time. Every recognized sequence is required, including thos
 - `ready` requires exactly one known nonempty file per layer. File contents and image quality are unchecked.
 
 CSV omits paths. Counts are affected layers per frame. Neighboring samples with identical counts share a row even if the affected layers differ. Inspect any frame to see the actual names. JSON adds `coverage` with the grid, totals, runs and earliest longest ready run. In `--format coverage`, `--strict` also exits 1 on any review or blocked frame. Run comparisons separately.
+
+## Can this cut go to editorial?
+
+Expand **Layer coverage** in the sample. **Cut and handles** starts on frames 1003–1009 with two extra samples at each end. Increase the handles to 3. The cut still passes, but the head now includes frame 1000 (outside the scan) and the tail needs 1012 (missing). Select **Inspect 1012** to locate the layer.
+
+```sh
+node cli.cjs examples/after.txt --cut 1002 1004 --handles 1 --format cut
+node cli.cjs --dir shot --cut 1003 1009 --handles 2 --format json --strict
+```
+
+Use inclusive in and out points on the scan grid. Handles count samples per side, so `--step 2 --handles 3` adds six frame numbers on each side. The default CLI handle count is zero. The browser starts with up to two on either side of a cut inside the longest ready span.
+
+CSV groups consecutive samples by `head`, `cut` or `tail` and by state. Name-only inputs cannot confirm sizes. Positions beyond the scan are `outside` even when the folder may contain those frames. Extend the scan to check them.
+
+With `--cut`, `--strict` checks only the requested cut **and** handles. JSON keeps the whole scan plus `cut.cutReady` (edit alone) and `cut.ready` (including handles). Choose a single shot and verify the layer list first. A completely absent layer cannot be inferred. The check does not decode pixels.
 
 ## Plan the next render
 
@@ -116,7 +131,7 @@ The list example marks 1005 as `review` because a name alone cannot establish si
 ## Development
 
 ~~~
-node --test test.cjs recovery.test.cjs coverage.test.cjs
+node --test test.cjs recovery.test.cjs coverage.test.cjs cut.test.cjs
 node build.cjs dist/FrameWeft.html
 ~~~
 

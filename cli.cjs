@@ -21,7 +21,10 @@ const usage = [
   "  --start N      Expected first frame in each sequence",
   "  --end N        Inclusive upper bound",
   "  --step N       Frame increment, default 1",
-  "  --format F     summary, gaps, csv, json, changes, recovery, coverage or plan",
+  "  --format F     summary, gaps, csv, json, changes, recovery, coverage, cut or plan",
+  "  --cut IN OUT   inclusive edit range. Use --format cut (CSV) or json",
+  "  --handles N    requested samples at each end, default 0. Requires --cut",
+  "                 With --cut, strict checks only the cut and its handles",
   "  --chunk N      Maximum frames per render job, for --format plan only",
   "  --strict       Exit 1 for a current issue, ignored name or unmatched sequence",
   "  -              Read a name list from stdin. No image files are decoded."
@@ -36,7 +39,13 @@ function argumentsFor(argv) {
       if (flags.strict) throw Error("Repeated option " + arg);
       flags.strict = true;
     }
-    else if (["--format", "--dir", "--start", "--end", "--step", "--compare", "--chunk"].includes(arg)) {
+    else if (arg==="--cut") {
+      if (flags.cut) throw Error("Repeated --cut");
+      const a=argv[++i], b=argv[++i];
+      if (!a || !b || a.startsWith("--") || b.startsWith("--")) throw Error("Use --cut IN OUT");
+      flags.cut=[a,b];
+    }
+    else if (["--format", "--handles", "--dir", "--start", "--end", "--step", "--compare", "--chunk"].includes(arg)) {
       if (used.has(arg)) throw Error("Repeated option " + arg);
       used.add(arg);
       const value = argv[++i];
@@ -48,7 +57,10 @@ function argumentsFor(argv) {
     } else throw Error("Unknown option " + arg);
   }
   if (flags.dir && flags.file !== undefined) throw Error("Choose a directory or a list");
-  if (!["summary", "gaps", "csv", "json", "changes", "plan", "recovery", "coverage"].includes(flags.format)) throw Error("Unknown output format");
+  if (!["summary", "gaps", "csv", "json", "changes", "plan", "recovery", "coverage", "cut"].includes(flags.format)) throw Error("Unknown output format");
+  if (flags.cut && (flags.compare || !["cut","json"].includes(flags.format)))
+    throw Error("Use --cut with --format cut or json on a single scan");
+  if (!flags.cut && (flags.format==="cut" || flags.handles!=null)) throw Error("Supply --cut IN OUT");
   if (flags.chunk && flags.format !== "plan") throw Error("Use --chunk with --format plan");
   if (flags.format === "recovery" && !flags.compare) throw Error("Use --compare with --format recovery");
   if (flags.format === "changes" && !flags.compare) throw Error("Use --compare with --format changes");
@@ -121,10 +133,12 @@ async function main(argv) {
   if (delta) result.comparison = delta;
   if (delta && ["recovery", "json"].includes(opts.format))
     result.recovery = F.recoveryPlan(baseline, result, delta);
-  if (["coverage", "json"].includes(opts.format)) result.coverage = F.coverage(result);
+  if (["coverage", "json", "cut"].includes(opts.format)) result.coverage = F.coverage(result);
+  if (opts.cut) result.cut=F.cutPlan(result.coverage,...opts.cut,opts.handles);
   const r = result.totals;
   let output;
   if (opts.format === "json") output = JSON.stringify(result) + "\n";
+  else if (opts.format === "cut") output = F.cutCsv(result.cut);
   else if (opts.format === "coverage") {
     if (!result.coverage.layers) throw Error("No numbered sequences for coverage");
     output = F.coverageCsv(result.coverage);
@@ -159,11 +173,17 @@ async function main(argv) {
     output = lines.join("\n") + "\n";
   }
   process.stdout.write(output);
-  if (opts.strict && (!result.clean || delta?.unpaired ||
+  if (opts.strict && result.cut) {
+    if (!result.cut.ready) process.exitCode=1;
+  } else if (opts.strict && (!result.clean || delta?.unpaired ||
       (opts.format === "coverage" && (result.coverage.totals.review || result.coverage.totals.blocked)))) process.exitCode = 1;
 }
 main(process.argv.slice(2)).catch(error => {
-  const reason = error.message === "too-many-batches" ? "Over 20,000 rows. Increase --chunk or omit it." :
+  const reason = error.message === "cut-phase" ? "Cut bounds must follow the scan step and origin." :
+    error.message === "bad-handles" ? "Use a nonnegative integer for --handles." :
+    error.message === "bad-cut" ? "Use an inclusive range --cut IN OUT." :
+    error.message === "no-grid" ? "No numbered sequences for the cut." :
+    error.message === "too-many-batches" ? "Over 20,000 rows. Increase --chunk or omit it." :
     error.message === "bad-chunk" ? "--chunk must be an integer from 1 to " + F.MAX_FRAME : error.message;
   console.error("FrameWeft: " + reason);
   process.exitCode = 2;

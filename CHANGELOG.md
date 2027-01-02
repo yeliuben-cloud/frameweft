@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0 · 2027-01-02
+
+- Check head handles, inclusive cut and tail handles separately over the compact coverage grid. Report outside, review and blocked intervals explicitly.
+- Export a path-free edit CSV and use a cut-scoped strict check with JSON or CSV.
+
 ## 0.5.0 — 2027-01-01
 
 - Find shared ready runs across every recognized sequence, check individual frames and export compact coverage CSV or JSON.

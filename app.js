@@ -21,6 +21,9 @@
     copy: ["复制缺帧", "Copy gaps"], csv: ["导出 CSV", "Export CSV"], json: ["导出 JSON", "Export JSON"],
     chunk: ["每批最多帧数", "Max frames per job"], jobCsv: ["导出补渲 CSV", "Export plan CSV"],
     diffCsv: ["导出变化 CSV", "Export changes CSV"],
+    cutTitle: ["剪辑区间与预留帧","Cut and handles"], cutIn:["入点","In"], cutOut:["出点","Out"],
+    handles:["每端预留帧数","Handles per side"], cutCsv:["导出剪辑区间 CSV","Export cut CSV"],
+    cutHelp:["含入点、出点。每个预留帧按当前步长计算。扫描范围外的帧无法确认。","Both ends are inclusive. Each handle follows the scan step. Frames outside the scan are unverified."],
     coverageCsv: ["导出齐备区间 CSV", "Export coverage CSV"],
     checkFrame: ["检查帧号", "Inspect frame"], checkLayers: ["查看图层", "Show layers"],
     recoveryCsv: ["导出恢复清单 CSV", "Export recovery CSV"],
@@ -139,6 +142,7 @@
       data = next; source = type; report = fresh;
       plan = F.renderPlan(report);
       coverage = F.coverage(report);
+      resetCut();
       $("inspectFrame").value = coverage.grid ? String((coverage.rows.find(r => r.state !== "ready") || coverage.grid).first) : "";
       page = 0; filter = false; selected = ""; binIndex = 0;
       $("search").value = "";
@@ -219,7 +223,51 @@
     for (const item of issues.slice(0, 20)) output.append(el("div", reason[item.reason] + " · " + item.label));
     if (issues.length > 20) output.append(el("div", t("仅显示前 20 组。", "First 20 shown.")));
   }
+  let cut = null;
+  function resetCut() {
+    cut = null;
+    if (!coverage?.grid) return;
+    const run = coverage.longest || coverage.grid;
+    const n = coverage.longest ? Math.min(2,Math.floor((run.count-1)/2)) : 0;
+    $("cutIn").value = String(run.first+n*run.step);
+    $("cutOut").value = String(run.last-n*run.step);
+    $("handles").value = String(n);
+  }
+  function drawCut() {
+    cut = null;
+    const info = $("cutInfo"), details = $("cutParts");
+    $("cutCsv").disabled = true;
+    details.replaceChildren();
+    info.className = "cutFail";
+    if (!coverage?.grid) return;
+    try {
+      cut = F.cutPlan(coverage,...["cutIn","cutOut","handles"].map(id=>$(id).value.trim()));
+    } catch (e) {
+      info.textContent = e.message === "bad-handles" ? t("预留帧数需为非负整数。","Enter a nonnegative handle count.") :
+        e.message === "cut-phase" ? t("入点和出点需与扫描起点、步长对齐。","Align the cut to the scan origin and step.") :
+        t("请按先后顺序输入有效的起止帧号。","Enter valid frame numbers in order.");
+      return;
+    }
+    $("cutCsv").disabled = false;
+    info.className = cut.ready ? "cutPass" : "cutFail";
+    info.textContent = cut.ready ? t("所选区间全部齐备","Entire selection ready") :
+      cut.cutReady ? t("正片齐备，预留帧需复查","Cut ready, check the handles") : t("正片未确认齐备","Check the cut");
+    const labels = {...coverageLabels(), head:t("片头预留","Head"), cut:t("正片","Cut"), tail:t("片尾预留","Tail"),
+      outside:t("扫描范围外","Outside scan")};
+    for (const p of cut.parts) {
+      const row = el("div");
+      const counts = ["ready","review","blocked","outside"].filter(k=>p[k]).map(k=>labels[k]+" "+num(p[k]));
+      row.append(el("b",labels[p.zone]+" · "+F.formatSpan(p)), el("span", counts.join(" · ")));
+      const f = p.firstIssue;
+      if (f !== null && f>=coverage.grid.first && f<=coverage.grid.last)
+        row.append(action(t("检查 ","Inspect ")+f,()=>{
+          $("inspectFrame").value = String(f); inspectFrame(); $("inspectFrame").focus();
+        },"subtle"));
+      details.append(row);
+    }
+  }
   function drawCoverage() {
+    drawCut();
     $("coverage").hidden = !coverage.grid;
     $("coverageRows").replaceChildren();
     if (!coverage.grid) return;
@@ -547,7 +595,7 @@
     source = ""; data = []; report = delta = recovery = plan = currentPlan = null;
     drawRecovery();
     $("chunk").value = "";
-    coverage = null;
+    coverage = cut = null;
     $("coverage").open = false;
     $("coverageRows").replaceChildren();
     $("layerStatus").replaceChildren();
@@ -627,6 +675,11 @@
   $("chunk").oninput = drawPlan;
   $("inspect").onsubmit = e => { e.preventDefault(); inspectFrame(); };
   $("inspectFrame").oninput = () => $("layerStatus").replaceChildren();
+  for (const id of ["cutIn","cutOut","handles"]) $(id).oninput = drawCut;
+  $("cutCsv").onclick = () => {
+    drawCut();
+    if (cut && !$("report").hidden) download("FrameWeft-cut.csv","\uFEFF"+F.cutCsv(cut),"text/csv");
+  };
   $("coverageCsv").onclick = () => {
     if (coverage?.grid) download("FrameWeft-coverage.csv", "\uFEFF" + F.coverageCsv(coverage), "text/csv");
   };

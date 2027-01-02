@@ -5,7 +5,7 @@
 })(this, function () {
   "use strict";
 
-  const VERSION = "0.5.0";
+  const VERSION = "0.6.0";
   const MAX_FILES = 100000, MAX_FRAME = 2147483647, MAX_STEP = 100000;
   const MAX_PATH = 4096, MAX_TEXT = 8388608, MAX_CSV_ROWS = 10000;
   const formats = new Set("png jpg jpeg exr tif tiff webp bmp dpx cin hdr tga psd avif".split(" "));
@@ -582,6 +582,53 @@
     return lines.join("\r\n") + "\r\n";
   }
 
+  // Partition compact coverage intervals. A handle counts sampled positions,
+  // so one handle at step 2 spans two frame numbers. Never clip to the scan.
+  function cutPlan(plan, start, end, handles = 0) {
+    if (!plan?.grid) throw Error("no-grid");
+    const g = plan.grid, step = g.step;
+    const a = option(start,-MAX_FRAME,MAX_FRAME,null,"bad-cut");
+    const b = option(end,-MAX_FRAME,MAX_FRAME,null,"bad-cut");
+    const n = option(handles,0,MAX_FRAME,null,"bad-handles");
+    if (a == null || b == null || a > b) throw Error("bad-cut");
+    if (n == null) throw Error("bad-handles");
+    if ((a-g.first)%step || (b-g.first)%step) throw Error("cut-phase");
+    const rows = [], parts = [];
+    function part(zone, first, last) {
+      if (first > last) return;
+      const summary = { zone, ...span(first,last,step), ready:0, blocked:0, review:0, outside:0, firstIssue:null };
+      function emit(lo,hi,state) {
+        if (lo>hi) return;
+        const row = { zone, ...span(lo,hi,step), state };
+        const prev = rows.at(-1);
+        if (prev?.zone===zone && prev.state===state && prev.last+step===lo) {
+          prev.last=hi; prev.count+=row.count;
+        } else rows.push(row);
+        if (state!=="ready" && summary.firstIssue===null) summary.firstIssue=lo;
+        summary[state]+=row.count;
+      }
+      emit(first,Math.min(last,g.first-step),"outside");
+      for (const run of plan.rows) {
+        if (run.first>last) break;
+        if (run.last>=first) emit(Math.max(first,run.first),Math.min(last,run.last),run.state);
+      }
+      emit(Math.max(first,g.last+step),last,"outside");
+      parts.push(summary);
+    }
+    part("head",a-n*step,a-step);
+    part("cut",a,b);
+    part("tail",b+step,b+n*step);
+    const cutReady = parts.find(p=>p.zone==="cut").firstIssue === null;
+    return { first:a, last:b, step, handles:n, layers:plan.layers, cutReady,
+      ready:parts.every(p=>p.firstIssue===null), parts, rows };
+  }
+  function cutCsv(plan) {
+    const lines = ["zone,state,first,last,step,count,layers"];
+    for (const row of plan.rows) lines.push([row.zone,row.state,row.first,row.last,
+      row.step,row.count,plan.layers].map(csv).join(","));
+    return lines.join("\r\n") + "\r\n";
+  }
+
   function relativeFiles(files) {
     return files.map(item => {
       const name = pathOf(item).replaceAll("\\", "/");
@@ -589,7 +636,7 @@
     });
   }
 
-  return { coverage, coverageAt, coverageCsv, recoveryPlan, recoveryCsv, renderPlan, splitPlan, planCsv, relativeFiles, MAX_BATCH_ROWS,
+  return { cutPlan, cutCsv, coverage, coverageAt, coverageCsv, recoveryPlan, recoveryCsv, renderPlan, splitPlan, planCsv, relativeFiles, MAX_BATCH_ROWS,
     VERSION, MAX_FILES, MAX_FRAME, MAX_STEP, MAX_TEXT, MAX_CSV_ROWS, compareScans, comparisonCsv,
     parseFrameName, inferStep, settings, fromText, formatRange, formatSpan, analyze,
     manifest, missingList, timeline };

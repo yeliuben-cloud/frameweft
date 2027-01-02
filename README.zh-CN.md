@@ -2,7 +2,7 @@
 
 FrameWeft 用于在渲染交付前检查图像序列。它完全在本机运行，不依赖运行时第三方包，同时提供浏览器应用和 Node.js 命令行工具。
 
-[打开单文件应用](https://github.com/yeliuben-cloud/frameweft/releases/latest/download/FrameWeft.html) · [查看 v0.5.0 发布页](https://github.com/yeliuben-cloud/frameweft/releases/tag/v0.5.0) · [English](README.md)
+[打开单文件应用](https://github.com/yeliuben-cloud/frameweft/releases/latest/download/FrameWeft.html) · [查看 v0.6.0 发布页](https://github.com/yeliuben-cloud/frameweft/releases/tag/v0.6.0) · [English](README.md)
 
 ![FrameWeft 序列覆盖预览](preview.svg)
 
@@ -56,6 +56,21 @@ node cli.cjs --dir shot --start 1001 --end 1100 --format coverage > coverage.csv
 - `ready` 每层恰有一份已知非空文件。仍需人工检查画面内容。
 
 CSV 省略路径，各项数字是每帧受影响的图层数。相邻采样点计数一致时会合为一段，涉及的图层可能不同。输入帧号可查看实际序列名。JSON 的 `coverage` 包含公用时间轴、汇总、区间和最长齐备段，并列时取最早一段。`--format coverage` 下开启 `--strict`，遇到需复查或缺失、全空的帧也返回 1。与前一轮的比较请单独执行。
+
+## 这段镜头可以交剪辑吗
+
+展开示例的**跨图层齐备区间**。剪辑入点 1003、出点 1009，前后各预留两帧，整段齐备。把每端预留改为 3，正片仍齐备，但片头的 1000 在扫描范围外，片尾的 1012 确实缺帧。点**检查 1012**可定位图层。
+
+```sh
+node cli.cjs examples/after.txt --cut 1002 1004 --handles 1 --format cut
+node cli.cjs --dir shot --cut 1003 1009 --handles 2 --format json --strict
+```
+
+入点和出点都包含在内，需与扫描起点及步长对齐。预留数量按每侧的采样帧数计算。例如 `--step 2 --handles 3` 向两端各扩展六个帧号。命令行默认不预留。网页从最长齐备区间中选一段，默认每端最多留两帧。
+
+CSV 按片头预留、正片、片尾预留和状态划分连续区间。仅有文件名时无法确认大小。超出扫描范围的帧标记为 `outside`，请扩大扫描范围后核实。
+
+使用 `--cut` 后，`--strict` 只检查所选正片及预留帧。JSON 保留全局检查结果，`cut.cutReady` 仅代表正片，`cut.ready` 包含两端。请先确认只选择了一个镜头的全部图层。无法推断完全没出现的图层，也不会解码图像。
 
 ## 生成补渲清单
 
@@ -111,7 +126,7 @@ node cli.cjs --compare examples/before.txt examples/after.txt --format recovery
 ## 开发
 
 ~~~
-node --test test.cjs recovery.test.cjs coverage.test.cjs
+node --test test.cjs recovery.test.cjs coverage.test.cjs cut.test.cjs
 node build.cjs dist/FrameWeft.html
 ~~~
 

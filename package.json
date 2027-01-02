@@ -1,12 +1,12 @@
 {
   "name": "frameweft",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Check render sequences locally and export missing frame ranges",
   "private": true,
   "license": "MIT",
   "engines": { "node": ">=20" },
   "scripts": {
-    "test": "node --test test.cjs recovery.test.cjs coverage.test.cjs",
+    "test": "node --test test.cjs recovery.test.cjs coverage.test.cjs cut.test.cjs",
     "build": "node build.cjs"
   }
 }

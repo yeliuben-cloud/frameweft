@@ -87,6 +87,17 @@
             <strong id="coverageBest"></strong>
             <button class="primary" id="coverageCsv" data-t="coverageCsv"></button>
           </div>
+          <section class="cutBox">
+            <strong data-t="cutTitle"></strong>
+            <p data-t="cutHelp"></p>
+            <div class="jobSettings">
+              <label><span data-t="cutIn"></span><input id="cutIn" maxlength="12" autocomplete="off"></label>
+              <label><span data-t="cutOut"></span><input id="cutOut" maxlength="12" autocomplete="off"></label>
+              <label><span data-t="handles"></span><input id="handles" maxlength="10" inputmode="numeric"></label>
+              <button id="cutCsv" data-t="cutCsv"></button>
+            </div>
+            <div id="cutInfo" role="status"></div><div id="cutParts"></div>
+          </section>
           <div id="coverageRows"></div>
           <p id="coverageInfo"></p>
           <form id="inspect" class="jobSettings">

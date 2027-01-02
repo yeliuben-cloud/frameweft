@@ -187,6 +187,13 @@ dialog .buttons{justify-content:flex-end;margin-top:15px}
 #coverageRows .ready b,#coverageBest{color:var(--green)}
 #coverageRows .review b{color:var(--orange)}
 #layerStatus{overflow-wrap:anywhere;font-size:13px;line-height:1.8}
+.cutBox{margin:14px 0 18px;background:#f4f8f3;padding:14px;border-radius:9px;border:1px solid var(--line)}
+.cutBox input{width:116px;max-width:100%}
+#cutInfo{font-weight:650;font-size:14px;margin:12px 0 8px}
+.cutFail{color:#8b3a25}.cutPass{color:var(--green)}
+#cutParts>div{padding:6px 0;display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap;font-size:13px;overflow-wrap:anywhere}
+#cutParts b{min-width:min(200px,100%)}
+#cutParts button{margin-left:auto}
 #inspectFrame{width:130px}
 @media(max-width:650px){#coverageRows>div{grid-template-columns:1fr}#coverageCsv{width:100%}}
 #jobs,#recovery,#coverage{background:white;border:1px solid #cbdcd1;border-radius:12px;overflow:hidden;margin:0 0 16px}
